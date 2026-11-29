@@ -4,6 +4,7 @@ import { api, type ImageSize, type Scene, type SceneLine } from '../api'
 import { ask } from '../dialogs'
 import { errorText, useI18n } from '../i18n'
 import { Composer } from './Composer'
+import { Bubble, DialogLog, DrawnPicture, PromptFold } from './DrawDialog'
 import { zoomLink } from './Lightbox'
 import { CopyIcon, RefreshIcon, UploadIcon } from './icons'
 import { useShowPrompt } from '../showPrompt'
@@ -229,54 +230,54 @@ export function SceneDialog({ scene, aiReady, onChange, onAddReference, enrichAs
   // A frame whose picture was deleted leaves no line (owner's notes 28.11, item 66).
   const line = (m: Required<SceneLine>, n: number) =>
     m.kind === 'frame' && !m.image_url ? null : (
-    <div key={n} className={`illustration-bubble ${m.role}${m.kind === 'prompt' ? ' wide' : ''}`}>
+    <Bubble key={n} role={m.role} wide={m.kind === 'prompt'}>
       {m.kind === 'enrich' ? (
         <>
           <p className="small muted">{t(m.added.length ? 'scene.chat.enrich.offer' : 'scene.enrich.none')}</p>
           {m.added.length > 0 && <p>{marked(m.text, m.added)}</p>}
         </>
-      ) : m.kind === 'prompt' && n === lastPrompt ? (
-        <div className="row bubble-head">
-          <p className="grow">{m.text}</p>
-          <button
-            className="btn ghost small icon"
-            disabled={off}
-            title={t('scene.chat.rebuild')}
-            aria-label={t('scene.chat.rebuild')}
-            onClick={() => void build('')}
-          >
-            <RefreshIcon />
-          </button>
-        </div>
       ) : (
         m.text && <p>{m.text}</p>
       )}
-      {m.kind === 'frame_prompt' && <p className="prompt-full">{m.prompt}</p>}
+      {m.kind === 'frame_prompt' && <PromptFold key={`frame-${n}`} title={t('dialog.prompt')} text={m.prompt} startOpen />}
       {m.kind === 'prompt' && (
-        <details open={n === lastPrompt}>
-          <summary className="small muted">{t('scene.prompt')}</summary>
-          <p className="prompt-full">{m.prompt}</p>
+        <PromptFold
+          // A newer prompt opens, the older ones fold.
+          key={`prompt-${n}-${n === lastPrompt}`}
+          title={t('scene.prompt')}
+          text={m.prompt}
+          startOpen={n === lastPrompt}
+          tools={
+            n === lastPrompt && (
+              <button
+                className="btn ghost small icon"
+                disabled={off}
+                title={t('scene.chat.rebuild')}
+                aria-label={t('scene.chat.rebuild')}
+                onClick={() => void build('')}
+              >
+                <RefreshIcon />
+              </button>
+            )
+          }
+        >
           {n === lastPrompt && m.prompt === scene.prompt && (
             <button className={`btn ghost small ${copied ? 'on' : ''}`} onClick={copy}>
               <CopyIcon />
               {copied ? t('scene.copied') : t('scene.copy')}
             </button>
           )}
-        </details>
+        </PromptFold>
       )}
-      {m.kind === 'frame' && (
-        <a {...zoomLink(frames, frames.indexOf(frameUrl(m, n)))}>
-          <img className="illustration-picture" src={frameUrl(m, n)} alt="" />
-        </a>
-      )}
-    </div>
+      {m.kind === 'frame' && <DrawnPicture url={frameUrl(m, n)} urls={frames} />}
+    </Bubble>
   )
 
   return (
     <section className="stack illustration-chat scene-chat">
-      <div className="stack illustration-log">
+      <DialogLog endRef={end}>
         {/* The opening, not kept: what goes with the video and what is still missing. */}
-        <div className="illustration-bubble assistant">
+        <Bubble role="assistant">
           <p>{t('scene.chat.hello')}</p>
           {scene.references.length > 0 ? (
             <div className="used-refs">
@@ -306,15 +307,15 @@ export function SceneDialog({ scene, aiReady, onChange, onAddReference, enrichAs
                 ))}
             </div>
           )}
-        </div>
+        </Bubble>
         {lines.map(line)}
         {said && (
-          <div className="illustration-bubble user">
+          <Bubble role="user">
             <p>{said}</p>
-          </div>
+          </Bubble>
         )}
         {busy && busy !== 'apply' && (
-          <div className="illustration-bubble assistant">
+          <Bubble role="assistant">
             <p className="muted">
               {busy === 'prompt'
                 ? t('scene.build.busy')
@@ -322,11 +323,10 @@ export function SceneDialog({ scene, aiReady, onChange, onAddReference, enrichAs
                   ? t('scene.enrich.busy')
                   : t('generate.image.busy')}
             </p>
-          </div>
+          </Bubble>
         )}
         {!busy && <div className="quick-replies">{replies()}</div>}
-        <div ref={end} />
-      </div>
+      </DialogLog>
       {error && <p className="error small">{error}</p>}
       <input
         ref={clip}

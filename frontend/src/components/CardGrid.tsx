@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { CloseIcon, GoldPlusSymbol, MoveIcon, TrashIcon } from './icons'
+import { CloseIcon, MoveIcon, OutlinePlusSymbol, TrashIcon } from './icons'
 
 export interface Tile {
   id: string
@@ -54,6 +54,28 @@ interface Props {
   }
 }
 
+/** One card of a grid (owner's notes 29.11, item 77): characters, places, items, scenes,
+ *  episodes and pictures are all this button, so they look and behave alike. */
+export function CardTile({ item, picked = false, onClick }: { item: Tile; picked?: boolean; onClick: () => void }) {
+  return (
+    <button
+      className={`tile ${item.cover ? 'with-cover' : ''} ${item.faded ? 'faded' : ''} ${picked ? 'picked' : ''}`}
+      onClick={onClick}
+    >
+      {item.cover && <img className="tile-cover" src={item.cover} alt="" loading="lazy" />}
+      <span className="tile-title">
+        {item.mark}
+        {item.title}
+      </span>
+      {item.text && <span className="tile-text">{item.text}</span>}
+      <span className="tile-meta">
+        <span className="grow">{item.meta}</span>
+        {item.extra}
+      </span>
+    </button>
+  )
+}
+
 /** The page of a section when nothing is open: every card as a tile, the actions first. */
 export default function CardGrid({ actions, tiles, create, onOpen, pictures, more, selection }: Props) {
   // Picking mode: the boxes are hidden until asked for, so the tiles stay clean.
@@ -76,23 +98,13 @@ export default function CardGrid({ actions, tiles, create, onOpen, pictures, mor
   const tile = (item: Tile) => {
     const picked = active?.selected.has(item.id) ?? false
     const body = (
-    <button
-      key={item.id}
-      className={`tile ${item.cover ? 'with-cover' : ''} ${item.faded ? 'faded' : ''} ${picked ? 'picked' : ''}`}
-      // In picking mode a click on the tile ticks it instead of opening the card.
-      onClick={() => (active ? toggle([item.id], !picked) : onOpen(item.id))}
-    >
-      {item.cover && <img className="tile-cover" src={item.cover} alt="" loading="lazy" />}
-      <span className="tile-title">
-        {item.mark}
-        {item.title}
-      </span>
-      {item.text && <span className="tile-text">{item.text}</span>}
-      <span className="tile-meta">
-        <span className="grow">{item.meta}</span>
-        {item.extra}
-      </span>
-    </button>
+      <CardTile
+        key={item.id}
+        item={item}
+        picked={picked}
+        // In picking mode a click on the tile ticks it instead of opening the card.
+        onClick={() => (active ? toggle([item.id], !picked) : onOpen(item.id))}
+      />
     )
     if (!active) return body
     // The box sits beside the button, not inside it: a control inside a button is not allowed.
@@ -212,7 +224,7 @@ export default function CardGrid({ actions, tiles, create, onOpen, pictures, mor
           {create && (
             <button className="tile tile-new" onClick={create.onClick}>
               <span className="tile-new-plus" aria-hidden>
-                <GoldPlusSymbol />
+                <OutlinePlusSymbol />
               </span>
               <span className="tile-title">{create.title}</span>
             </button>

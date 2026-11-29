@@ -23,8 +23,8 @@ import ProjectNav from '../components/ProjectNav'
 import AiNotice, { useTextModelReady } from '../components/AiNotice'
 import {
   DownloadIcon,
-  GoldPlusSymbol,
   GoldSparklesSymbol,
+  OutlinePlusSymbol,
   PencilIcon,
   RefreshIcon,
   TrashIcon,
@@ -272,7 +272,7 @@ export default function Entities({ kind }: { kind: EntityKind }) {
                 // (owner's notes 28.11, items 48 and 59).
                 actions={[
                   {
-                    icon: <GoldPlusSymbol />,
+                    icon: <OutlinePlusSymbol />,
                     title: t(`nav.add.${section}`),
                     hint: t(`tiles.add.${kind}`),
                     onClick: () => setAdding(true),

@@ -19,6 +19,7 @@ import { CheckIcon, CopyIcon, RefreshIcon, UploadIcon } from './icons'
 import { zoomLink } from './Lightbox'
 import { Composer } from './Composer'
 import { RefStrip } from './RefStrip'
+import { Bubble, DialogLog, DrawnPicture, PromptFold } from './DrawDialog'
 import { latest, orderOf, padTo } from './refViews'
 
 interface Props {
@@ -640,66 +641,62 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
   const line = (m: RefLine, n: number): ReactNode => {
     if (m.kind === 'prompt') {
       const title = `${t('ref.prompt')}${m.view ? ` · ${viewLabel(m.view)}` : ''}`
-      if (!(n === lastPrompt && promptReady && !pending))
-        return (
-          <details>
-            <summary className="small muted">{title}</summary>
-            <p className="prompt-full">{m.prompt}</p>
-          </details>
-        )
+      if (!(n === lastPrompt && promptReady && !pending)) return <PromptFold key={`old-${n}`} title={title} text={m.prompt} />
       // The prompt waiting for "Draw": plain text across the line, the language switch, "build
       // again" and "copy" on the right of its title (owner's notes 27.11, items 37, 39, 44).
       // Typed words change it.
       const showLocal = twoLang.both && half === 'local' && twoLang.local.trim() !== ''
       return (
-        <>
-          <div className="row bubble-head">
-            <p className="grow">{title}</p>
-            {twoLang.both && (
-              <div className="segmented small" role="group" aria-label={t('generate.prompt.lang')}>
-                <button className={half === 'english' ? 'active' : ''} aria-pressed={half === 'english'} onClick={() => setHalf('english')}>
-                  EN
-                </button>
-                <button className={half === 'local' ? 'active' : ''} aria-pressed={half === 'local'} onClick={() => setHalf('local')}>
-                  {t('generate.prompt.lang.local')}
-                </button>
-              </div>
-            )}
-            <button
-              className="btn ghost small icon"
-              disabled={off}
-              title={t('ref.collect.again')}
-              aria-label={t('ref.collect.again')}
-              onClick={() => collect()}
-            >
-              <RefreshIcon />
-            </button>
-            <button
-              className="btn ghost small icon"
-              title={t('generate.copy')}
-              aria-label={t('generate.copy')}
-              onClick={() => navigator.clipboard.writeText(prompt)}
-            >
-              <CopyIcon />
-            </button>
-          </div>
-          {/* The language marked in the switch from the first moment (item 64): while the
-              local half is being made, a "translating" line instead of the English text. */}
-          {twoLang.both && half === 'local' && !showLocal && twoLang.waiting ? (
-            <p className="chat-progress">{t('generate.prompt.translating')}</p>
-          ) : (
-            <p className="prompt-full">{showLocal ? twoLang.local : prompt}</p>
-          )}
-        </>
+        <PromptFold
+          key={`current-${n}`}
+          title={title}
+          startOpen
+          tools={
+            <>
+              {twoLang.both && (
+                <div className="segmented small" role="group" aria-label={t('generate.prompt.lang')}>
+                  <button className={half === 'english' ? 'active' : ''} aria-pressed={half === 'english'} onClick={() => setHalf('english')}>
+                    EN
+                  </button>
+                  <button className={half === 'local' ? 'active' : ''} aria-pressed={half === 'local'} onClick={() => setHalf('local')}>
+                    {t('generate.prompt.lang.local')}
+                  </button>
+                </div>
+              )}
+              <button
+                className="btn ghost small icon"
+                disabled={off}
+                title={t('ref.collect.again')}
+                aria-label={t('ref.collect.again')}
+                onClick={() => collect()}
+              >
+                <RefreshIcon />
+              </button>
+              <button
+                className="btn ghost small icon"
+                title={t('generate.copy')}
+                aria-label={t('generate.copy')}
+                onClick={() => navigator.clipboard.writeText(prompt)}
+              >
+                <CopyIcon />
+              </button>
+            </>
+          }
+          // The language marked in the switch from the first moment (item 64): while the
+          // local half is being made, a "translating" line instead of the English text.
+          body={
+            twoLang.both && half === 'local' && !showLocal && twoLang.waiting ? (
+              <p className="chat-progress">{t('generate.prompt.translating')}</p>
+            ) : (
+              <p className="prompt-full">{showLocal ? twoLang.local : prompt}</p>
+            )
+          }
+        />
       )
     }
     if (m.kind === 'image' || m.kind === 'upload') {
       const urls = (lines ?? []).map((l) => l.image_url).filter(Boolean)
-      return (
-        <a {...zoomLink(urls, urls.indexOf(m.image_url))}>
-          <img className="illustration-picture" src={m.image_url} alt="" />
-        </a>
-      )
+      return <DrawnPicture url={m.image_url} urls={urls} />
     }
     return <p>{m.text}</p>
   }
@@ -923,19 +920,18 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
             ))}
           </div>
         )}
-        <div className="stack illustration-log ref-tape">
+        <DialogLog className="ref-tape" endRef={end}>
           {lines === null && <p className="muted">{t('app.loading')}</p>}
           {lines?.map((m, n) =>
             hiddenLine(m) ? null : (
-              <div key={n} className={`illustration-bubble ${m.role}${m.kind === 'prompt' ? ' wide' : ''}`}>
+              <Bubble key={n} role={m.role} wide={m.kind === 'prompt'}>
                 {line(m, n)}
-              </div>
+              </Bubble>
             ),
           )}
           {/* While the model works, only a grey line at the end (item 37). */}
-          {lines !== null && (busy ? live() : <div className="illustration-bubble assistant">{live()}</div>)}
-          <div ref={end} />
-        </div>
+          {lines !== null && (busy ? live() : <Bubble role="assistant">{live()}</Bubble>)}
+        </DialogLog>
         {error && <p className="error small">{error}</p>}
         <input
           ref={clip}

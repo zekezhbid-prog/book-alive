@@ -267,8 +267,13 @@ const STARS = [
   'M74 8c1 5 2.8 7.4 8 8.6-5.2 1.2-7 3.6-8 8.6-1-5-2.8-7.4-8-8.6 5.2-1.2 7-3.6 8-8.6z',
 ]
 
-export function GoldPlusSymbol() {
-  return <GoldSymbol id="gold-plus">{(fill) => <path d={PLUS} fill={fill} />}</GoldSymbol>
+/** The same plus drawn as a gold outline, like every other icon (owner's notes 29.11, item 97). */
+export function OutlinePlusSymbol() {
+  return (
+    <svg viewBox="0 0 100 100" className="gold-symbol outline" aria-hidden="true">
+      <path d={PLUS} fill="none" stroke="var(--accent)" strokeWidth={3} strokeLinejoin="round" />
+    </svg>
+  )
 }
 
 /** A section that is ready: the same shining gold, no green (owner's notes 28.11, item 63). */

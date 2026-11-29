@@ -19,6 +19,7 @@ import { BoldPlusIcon, BookIcon, TrashIcon } from '../components/icons'
 import { useShowPrompt } from '../showPrompt'
 import CardGrid from '../components/CardGrid'
 import { RefStrip } from '../components/RefStrip'
+import { Bubble, DialogLog, DrawnPicture, PromptFold } from '../components/DrawDialog'
 import { HelpButton } from '../components/HelpButton'
 import { errorText, useI18n } from '../i18n'
 import { ask } from '../dialogs'
@@ -279,10 +280,10 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
           ✕
         </button>
       </div>
-      <div className="stack illustration-log">
+      <DialogLog endRef={end}>
         {item?.messages.length === 0 && <p className="faint">{t('images.start')}</p>}
         {item?.messages.map((m, n) => (
-          <div key={n} className={`illustration-bubble ${m.role}`}>
+          <Bubble key={n} role={m.role}>
             {m.text && <p>{m.text}</p>}
             {m.cast.length > 0 && (
               <p className="small muted">
@@ -291,10 +292,12 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
             )}
             {m.prompt && (
               // The plan waiting for "Draw" shows its prompt open when "Show the prompt" is on.
-              <details open={showPrompt && waiting && n === item.messages.length - 1}>
-                <summary className="small muted">{t('gallery.prompt.show')}</summary>
-                <p className="small prompt-last">{m.prompt}</p>
-              </details>
+              <PromptFold
+                key={`prompt-${n}-${waiting && n === item.messages.length - 1}`}
+                title={t('gallery.prompt.show')}
+                text={m.prompt}
+                startOpen={showPrompt && waiting && n === item.messages.length - 1}
+              />
             )}
             {/* Item 80: a drawn picture does not repeat the references it was drawn from. */}
             {m.reference_urls.length > 0 && !m.image_url && (
@@ -306,11 +309,7 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
                 ))}
               </div>
             )}
-            {m.image_url && (
-              <a {...zoomLink(drawn, drawn.indexOf(m.image_url))}>
-                <img className="illustration-picture" src={m.image_url} alt="" />
-              </a>
-            )}
+            {m.image_url && <DrawnPicture url={m.image_url} urls={drawn} />}
             {waiting && n === item.messages.length - 1 && !busy && (
               <>
                 {m.missing.length > 0 && (
@@ -336,10 +335,10 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
                 </div>
               </>
             )}
-          </div>
+          </Bubble>
         ))}
         {busy && (
-          <div className="illustration-bubble assistant">
+          <Bubble role="assistant">
             {/* The book is searched only until a prompt is planned (item 81). */}
             <p className="muted">
               {busy !== 'think'
@@ -348,10 +347,9 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
                   ? t('images.reworking')
                   : t('images.thinking')}
             </p>
-          </div>
+          </Bubble>
         )}
-        <div ref={end} />
-      </div>
+      </DialogLog>
       {error && <p className="error small">{error}</p>}
       {picking && (
         <BookPicker

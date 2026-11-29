@@ -29,7 +29,7 @@ import { saveView, useView } from '../view'
 import { ask } from '../dialogs'
 import { ProposalList } from '../components/SceneProposals'
 import AiNotice, { useTextModelReady } from '../components/AiNotice'
-import { CheckIcon, DownloadIcon, GoldPlusSymbol, GoldSparklesSymbol, PencilIcon, PlusIcon, RefreshIcon, SparklesIcon, TrashIcon, UploadIcon } from '../components/icons'
+import { CheckIcon, DownloadIcon, GoldSparklesSymbol, OutlinePlusSymbol, PencilIcon, PlusIcon, RefreshIcon, SparklesIcon, TrashIcon, UploadIcon } from '../components/icons'
 import FoldHead from '../components/FoldHead'
 
 type Participant = Scene['participants'][number]
@@ -87,7 +87,7 @@ export default function Scenes() {
               <CardGrid
                 actions={[
                   {
-                    icon: <GoldPlusSymbol />,
+                    icon: <OutlinePlusSymbol />,
                     title: t('tiles.scene.mark'),
                     hint: t('tiles.scene.mark.hint'),
                     onClick: markByHand,

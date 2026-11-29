@@ -284,7 +284,7 @@ mark { background: rgba(220, 184, 102, 0.85); }
 .tile:hover .tile-cover { opacity: 0.42; }
 .tile.with-cover::after { background: linear-gradient(180deg, rgba(8, 7, 6, 0.45) 0%, rgba(8, 7, 6, 0.25) 50%, rgba(8, 7, 6, 0.6) 100%); box-shadow: inset 0 0 0 1px rgba(170, 128, 66, 0.3), inset 0 0 30px rgba(0, 0, 0, 0.55); z-index: 1; }
 .tile.with-cover > .tile-title, .tile.with-cover > .tile-text, .tile.with-cover > .tile-meta { z-index: 2; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.7); }
-.tile.with-cover > .tile-title { color: var(--gold-light); }
+.tile > .tile-title { color: var(--gold-light); }
 .tile.with-cover > .tile-text { color: var(--text); }
 .tile.with-cover > .tile-meta { color: var(--muted); opacity: 1; }
 /* The pictures section the other way round: the picture at full strength over the whole card,
@@ -298,8 +298,8 @@ mark { background: rgba(220, 184, 102, 0.85); }
   padding: 6px 12px; -webkit-line-clamp: 1; color: var(--text);
   background: rgba(10, 9, 8, 0.42); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
 }
-.tile-text { color: var(--muted); }
-.tile-meta { color: var(--faint); }
+.tile-text { color: var(--text); }
+.tile-meta { color: var(--muted); }
 .tile-action .tile-title { color: var(--gold-light); }
 .tile-action > .tile-action-icon { opacity: 0.6; filter: sepia(0.4) saturate(0.7) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.8)); }
 .tile-action:disabled:hover { background: var(--corners), var(--surface-stone-deep); box-shadow: var(--trim), var(--drop); }
