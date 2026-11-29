@@ -15,11 +15,10 @@ import { errorText, useI18n, type MessageKey } from '../i18n'
 import { useShowPrompt } from '../showPrompt'
 import { useTwoLang } from '../twoLang'
 import { HelpButton } from './HelpButton'
-import { CheckIcon, CopyIcon, RefreshIcon, UploadIcon } from './icons'
+import { CheckIcon, CopyIcon, PaperclipIcon, RefreshIcon } from './icons'
 import { zoomLink } from './Lightbox'
 import { Composer } from './Composer'
-import { RefStrip } from './RefStrip'
-import { Bubble, DialogLog, DrawnPicture, PromptFold } from './DrawDialog'
+import { Bubble, DialogLog, DrawnPicture, LangSwitch, PromptFold, RefFold } from './DrawDialog'
 import { latest, orderOf, padTo } from './refViews'
 
 interface Props {
@@ -641,7 +640,7 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
   const line = (m: RefLine, n: number): ReactNode => {
     if (m.kind === 'prompt') {
       const title = `${t('ref.prompt')}${m.view ? ` · ${viewLabel(m.view)}` : ''}`
-      if (!(n === lastPrompt && promptReady && !pending)) return <PromptFold key={`old-${n}`} title={title} text={m.prompt} />
+      if (!(n === lastPrompt && promptReady && !pending)) return <PromptFold key={`old-${n}`} title={title} text={m.prompt} projectId={projectId} />
       // The prompt waiting for "Draw": plain text across the line, the language switch, "build
       // again" and "copy" on the right of its title (owner's notes 27.11, items 37, 39, 44).
       // Typed words change it.
@@ -653,16 +652,7 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
           startOpen
           tools={
             <>
-              {twoLang.both && (
-                <div className="segmented small" role="group" aria-label={t('generate.prompt.lang')}>
-                  <button className={half === 'english' ? 'active' : ''} aria-pressed={half === 'english'} onClick={() => setHalf('english')}>
-                    EN
-                  </button>
-                  <button className={half === 'local' ? 'active' : ''} aria-pressed={half === 'local'} onClick={() => setHalf('local')}>
-                    {t('generate.prompt.lang.local')}
-                  </button>
-                </div>
-              )}
+              <LangSwitch local={half === 'local'} onLocal={(on) => setHalf(on ? 'local' : 'english')} />
               <button
                 className="btn ghost small icon"
                 disabled={off}
@@ -926,6 +916,13 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
             hiddenLine(m) ? null : (
               <Bubble key={n} role={m.role} wide={m.kind === 'prompt'}>
                 {line(m, n)}
+                {n === lastPrompt && !editing && !upload && !found && (
+                  <RefFold
+                    items={strip.map((made) => ({ id: made.id, url: made.url, title: made.id === carry?.id ? t('refs.previous') : undefined }))}
+                    disabled={off}
+                    onRemove={(ref) => setSkip((had) => [...had, ref])}
+                  />
+                )}
               </Bubble>
             ),
           )}
@@ -940,13 +937,6 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
           hidden
           onChange={(e) => putIn(e.target.files)}
         />
-        {!editing && !upload && !found && (
-          <RefStrip
-            items={strip.map((made) => ({ id: made.id, url: made.url, previous: made.id === carry?.id }))}
-            disabled={off}
-            onRemove={(ref) => setSkip((had) => [...had, ref])}
-          />
-        )}
         {editing && (
           <div className="ref-attach">
             {editing.attached ? (
@@ -985,6 +975,9 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
           fieldRef={field}
           onError={setError}
           size={{ value: size, onChange: setSize }}
+          // The user's own samples sit inside the field, a cross on each (item 82).
+          attachments={samples.map((id) => ({ id, url: `/api/images/${id}/file` }))}
+          onDetach={(id) => setSamples((had) => had.filter((s) => s !== id))}
           tools={
             <button
               className="btn ghost small icon"
@@ -993,7 +986,7 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
               aria-label={t('ref.clip')}
               onClick={() => clip.current?.click()}
             >
-              <UploadIcon />
+              <PaperclipIcon />
             </button>
           }
         />

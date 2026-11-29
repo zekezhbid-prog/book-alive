@@ -1078,6 +1078,8 @@ export const by: Record<string, string> = {
   'ref.edit.attached': 'Мяняю «{view}» па гэтай карцінцы',
   'ref.edit.detach': 'Адмацаваць: маляваць па астатніх рэферэнсах карткі',
   'refs.strip': 'Рэферэнсы:',
+  'refs.fold': 'Рэферэнсы ({n})',
+  'refs.attach': 'Прымацаваць рэферэнс',
   'refs.previous': 'Мінулы малюнак',
   'refs.remove': 'Не выкарыстоўваць як рэферэнс',
   'ref.edit.detached': 'Мяняю «{view}» па астатніх рэферэнсах карткі',

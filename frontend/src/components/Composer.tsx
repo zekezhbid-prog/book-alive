@@ -1,6 +1,7 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref } from 'react'
 import { IMAGE_SIZES, type ImageSize } from '../api'
 import { useI18n } from '../i18n'
+import { RefThumbs, type RefItem } from './DrawDialog'
 import { EnterIcon } from './icons'
 import { MicButton } from './MicButton'
 
@@ -20,6 +21,9 @@ interface Props {
   tools?: ReactNode
   /** The picture's aspect ratio, in dialogues that draw. */
   size?: { value: ImageSize; onChange: (size: ImageSize) => void }
+  /** References attached with the paperclip, inside the field, a cross on each (item 82). */
+  attachments?: RefItem[]
+  onDetach?: (id: string) => void
 }
 
 /**
@@ -39,6 +43,8 @@ export function Composer({
   onError,
   tools,
   size,
+  attachments = [],
+  onDetach,
 }: Props) {
   const { t } = useI18n()
   const box = useRef<HTMLTextAreaElement | null>(null)
@@ -60,21 +66,24 @@ export function Composer({
   const canSend = !disabled && !sendDisabled
   return (
     <div className={`composer${disabled ? ' off' : ''}`}>
-      <textarea
-        ref={box}
-        rows={2}
-        value={value}
-        maxLength={maxLength}
-        placeholder={placeholder}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault()
-            if (canSend) onSend()
-          }
-        }}
-      />
+      <div className="composer-field">
+        {attachments.length > 0 && <RefThumbs items={attachments} onRemove={onDetach} disabled={disabled} />}
+        <textarea
+          ref={box}
+          rows={2}
+          value={value}
+          maxLength={maxLength}
+          placeholder={placeholder}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              if (canSend) onSend()
+            }
+          }}
+        />
+      </div>
       <div className="composer-tools">
         {tools}
         {size && (

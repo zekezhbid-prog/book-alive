@@ -929,8 +929,9 @@ export const api = {
   askIllustration: (id: string, text: string) =>
     request<Illustration>('POST', `/illustrations/${id}/ask`, { text }),
   /** `previous_id`: the picture before, attached; `skip_ids`: references removed (item 58). */
-  drawIllustration: (id: string, size: ImageSize | '' = '', previous_id = '', skip_ids: string[] = []) =>
-    request<Illustration>('POST', `/illustrations/${id}/draw`, { size, previous_id, skip_ids }),
+  /** `reference_ids`: pictures attached with the paperclip (item 82). */
+  drawIllustration: (id: string, size: ImageSize | '' = '', previous_id = '', skip_ids: string[] = [], reference_ids: string[] = []) =>
+    request<Illustration>('POST', `/illustrations/${id}/draw`, { size, previous_id, skip_ids, reference_ids }),
   /** "Pick from the book": moments of a chapter worth a picture (3 to 20). */
   /** `checked`: the looks were searched for once, the first drawing does not search again. */
   variants: (entityId: string) =>
@@ -949,6 +950,9 @@ export const api = {
   saveViews: (entityId: string, views: PlaceView[]) =>
     request<PlaceView[]>('PUT', `/entities/${entityId}/views`, views),
   /** The prompt in another language (`ru`, `by` or `en`): the other half of the two-language field. */
+  /** Any prompt of the book in another language, on a press of the switch (item 75). */
+  translatePrompt: (projectId: string, text: string, language: string) =>
+    request<{ text: string }>('POST', `/projects/${projectId}/prompt/translate`, { text, language }),
   translateImagePrompt: (entityId: string, text: string, language: string) =>
     request<{ text: string }>('POST', `/entities/${entityId}/image-prompt/translate`, { text, language }),
   /** The English prompt with the author's remark worked in. */

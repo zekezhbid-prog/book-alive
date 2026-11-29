@@ -539,6 +539,24 @@ def translate_image_prompt(entity_id: str, body: TranslateRequest, session: Sess
         raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
 
 
+@router.post("/projects/{project_id}/prompt/translate")
+def translate_project_prompt(
+    project_id: str, body: TranslateRequest, session: SessionDep
+) -> TextOut:
+    """Any prompt of the book in another language, on a press of the language switch in a
+    dialogue (owner's notes 29.11, item 75): a scene's video prompt, a picture's prompt."""
+    if session.get(Project, project_id) is None:
+        raise HTTPException(404, "project_not_found")
+    try:
+        model = TextModel(session, project_id, "prompts")
+    except ModelNotConfigured as exc:
+        raise HTTPException(409, str(exc)) from exc
+    try:
+        return TextOut(text=translate_prompt(model, body.text, body.language))
+    except Exception as exc:
+        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
+
+
 @router.post("/entities/{entity_id}/image-prompt/refine")
 def refine_image(entity_id: str, body: RefineRequest, session: SessionDep) -> TextOut:
     """The author's remark before a redraw, typed or spoken: the English prompt with it."""

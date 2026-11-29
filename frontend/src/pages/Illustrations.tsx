@@ -15,11 +15,10 @@ import ProjectHeader from '../components/ProjectHeader'
 import { Composer } from '../components/Composer'
 import { ProposalList } from '../components/SceneProposals'
 import { zoomLink } from '../components/Lightbox'
-import { BoldPlusIcon, BookIcon, TrashIcon } from '../components/icons'
+import { BoldPlusIcon, BookIcon, PaperclipIcon, TrashIcon } from '../components/icons'
 import { useShowPrompt } from '../showPrompt'
 import CardGrid from '../components/CardGrid'
-import { RefStrip } from '../components/RefStrip'
-import { Bubble, DialogLog, DrawnPicture, PromptFold } from '../components/DrawDialog'
+import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold, type RefItem } from '../components/DrawDialog'
 import { HelpButton } from '../components/HelpButton'
 import { errorText, useI18n } from '../i18n'
 import { ask } from '../dialogs'
@@ -125,6 +124,9 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
   const [picking, setPicking] = useState(false)
   // References the user removed with the cross: not sent to the next drawings (item 58).
   const [skip, setSkip] = useState<string[]>([])
+  // Pictures attached with the paperclip for the next drawing (item 82).
+  const [attached, setAttached] = useState<RefItem[]>([])
+  const clip = useRef<HTMLInputElement>(null)
   const showPrompt = useShowPrompt()
   const end = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
@@ -175,7 +177,24 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
     setBusy('draw')
     // The picture drawn last goes with the next one, unless the user removed it (item 58).
     const previous = [...current.messages].reverse().find((m) => m.image_id)?.image_id ?? ''
-    setItem(await api.drawIllustration(id, size, skip.includes(previous) ? '' : previous, skip))
+    setItem(
+      await api.drawIllustration(id, size, skip.includes(previous) ? '' : previous, skip, attached.map((a) => a.id)),
+    )
+    // Attached for this drawing; the picture just drawn carries them on (item 58).
+    setAttached([])
+  }
+  // The paperclip (owner's notes 29.11, item 82): a picture of one's own, kept among the
+  // project's pictures and attached to the next drawing.
+  const attach = async (file: File | undefined) => {
+    if (clip.current) clip.current.value = ''
+    if (!file) return
+    setError('')
+    try {
+      const [made] = await api.uploadImages(project.id, [file])
+      setAttached((had) => [...had, { id: made.id, url: made.url }])
+    } catch (e) {
+      setError(errorText(t, e))
+    }
   }
 
   // "Show the prompt" off: a plan is drawn at once; on, it waits for "Draw" (owner's notes
@@ -291,13 +310,18 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
               </p>
             )}
             {m.prompt && (
-              // The plan waiting for "Draw" shows its prompt open when "Show the prompt" is on.
+              // The plan waiting for "Draw" shows its prompt open when "Show the prompt" is on;
+              // its references are inside it, a cross on each (item 82).
               <PromptFold
                 key={`prompt-${n}-${waiting && n === item.messages.length - 1}`}
                 title={t('gallery.prompt.show')}
                 text={m.prompt}
+                projectId={project.id}
                 startOpen={showPrompt && waiting && n === item.messages.length - 1}
               />
+            )}
+            {m.prompt && waiting && n === item.messages.length - 1 && (
+              <RefFold items={strip} disabled={busy !== ''} onRemove={(ref) => setSkip((had) => [...had, ref])} />
             )}
             {/* Item 80: a drawn picture does not repeat the references it was drawn from. */}
             {m.reference_urls.length > 0 && !m.image_url && (
@@ -361,7 +385,7 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
           onClose={() => setPicking(false)}
         />
       )}
-      <RefStrip items={strip} disabled={busy !== ''} onRemove={(ref) => setSkip((had) => [...had, ref])} />
+      <input ref={clip} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => attach(e.target.files?.[0])} />
       {/* The same field as in every dialogue, with the picture's aspect ratio (owner's notes 27.11, items 21 and 30). */}
       <Composer
         value={text}
@@ -373,6 +397,19 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
         maxLength={2000}
         onError={setError}
         size={{ value: size, onChange: setSize }}
+        attachments={attached}
+        onDetach={(ref) => setAttached((had) => had.filter((a) => a.id !== ref))}
+        tools={
+          <button
+            className="btn ghost small icon"
+            disabled={busy !== ''}
+            title={t('refs.attach')}
+            aria-label={t('refs.attach')}
+            onClick={() => clip.current?.click()}
+          >
+            <PaperclipIcon />
+          </button>
+        }
       />
     </section>
   )

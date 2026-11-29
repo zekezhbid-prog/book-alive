@@ -477,6 +477,29 @@ def test_an_unknown_language_is_refused(client, project):
     assert client.post(url, json={"text": "x", "language": "ru"}).status_code == 409
 
 
+def test_any_prompt_of_the_project_is_translated_on_a_press(client, project, monkeypatch):
+    """Item 75: the language switch of a scene's or a picture's prompt asks this; nothing
+    calls the model before the press."""
+    seen = []
+
+    class Model:
+        def __init__(self, session, project_id, task):
+            seen.append((project_id, task))
+
+        def invoke(self, operation, messages):
+            seen.append((operation, messages[1].content))
+            return " Мельница на рассвете "
+
+    monkeypatch.setattr("app.api.images.TextModel", Model)
+    url = f"/api/projects/{project.id}/prompt/translate"
+    answer = client.post(url, json={"text": "A mill at dawn", "language": "ru"})
+    assert answer.json() == {"text": "Мельница на рассвете"}
+    assert seen == [(project.id, "prompts"), ("translate_prompt", "A mill at dawn")]
+    assert client.post(url, json={"text": "x", "language": "de"}).status_code == 422
+    missing = "/api/projects/nope/prompt/translate"
+    assert client.post(missing, json={"text": "x", "language": "ru"}).status_code == 404
+
+
 # ---------- a card carried to another project ----------
 
 

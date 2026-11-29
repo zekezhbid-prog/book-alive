@@ -716,6 +716,7 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
       <SceneDialog
         changeAsk={changeAsk}
         scene={scene}
+        projectId={projectId}
         aiReady={aiReady !== false}
         onChange={onChange}
         enrichAsk={enrichAsk}

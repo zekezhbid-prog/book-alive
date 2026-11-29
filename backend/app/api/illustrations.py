@@ -200,6 +200,9 @@ class DrawIn(BaseModel):
     # empty when the user removed it. `skip_ids`: card pictures the user removed (item 58).
     previous_id: str = ""
     skip_ids: list[str] = Field(default_factory=list, max_length=200)
+    # Pictures of the project the user attached with the paperclip (owner's notes 29.11,
+    # item 82): sent after the cards' own.
+    reference_ids: list[str] = Field(default_factory=list, max_length=angles.DRAWING_LIMIT)
 
     @field_validator("size")
     @classmethod
@@ -219,8 +222,11 @@ def draw(illustration_id: str, session: SessionDep, body: DrawIn | None = None) 
     previous = session.get(Image, body.previous_id) if body.previous_id else None
     if body.previous_id and (previous is None or previous.project_id != project.id):
         raise HTTPException(404, "image_not_found")
-    # The picture before takes one of the places the image model accepts.
-    limit = angles.DRAWING_LIMIT - (1 if previous else 0)
+    attached = [session.get(Image, i) for i in dict.fromkeys(body.reference_ids)]
+    if any(a is None or a.project_id != project.id for a in attached):
+        raise HTTPException(404, "image_not_found")
+    # The picture before and the attached ones take places the image model accepts.
+    limit = max(angles.DRAWING_LIMIT - (1 if previous else 0) - len(attached), 0)
     last = next((m for m in reversed(item.messages) if m.get("prompt")), None)
     if last is None:
         raise HTTPException(409, "no_plan_yet")
@@ -245,6 +251,13 @@ def draw(illustration_id: str, session: SessionDep, body: DrawIn | None = None) 
         prompt = last["prompt"]
         references = [session.get(Image, i) for i in last.get("reference_ids", [])]
         references = [r for r in references if r is not None and r.id not in skip][:limit]
+    # After the cards' pictures: the prompt numbers those from 1.
+    extra = [a for a in attached if a not in references]
+    if extra:
+        start = len(references) + 1
+        numbers = ", ".join(str(n) for n in range(start, start + len(extra)))
+        references = [*references, *extra]
+        prompt = f"{prompt} Use reference {numbers} as the user's own sample for this picture."
     if previous is not None and previous not in references:
         references.append(previous)
         prompt = (

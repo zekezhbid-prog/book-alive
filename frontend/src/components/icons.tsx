@@ -32,6 +32,15 @@ export function CopyIcon() {
   )
 }
 
+/** A paperclip: attach a reference in the dialogue's field (owner's notes 29.11, item 82). */
+export function PaperclipIcon() {
+  return (
+    <svg {...stroke}>
+      <path d="m21 11-9 9a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.9-2.9l8.3-8.3" />
+    </svg>
+  )
+}
+
 export function PlusIcon() {
   return (
     <svg {...stroke}>

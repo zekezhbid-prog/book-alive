@@ -253,3 +253,38 @@ def test_the_book_is_searched_at_the_start_and_later_only_when_asked(client, pro
     asked = [{"role": "user", "text": "a"}, {"role": "assistant", "text": "", "prompt": "p"}]
     assert not illustrations.searches_book([*asked, {"role": "user", "text": "темнее"}])
     assert illustrations.searches_book([*asked, {"role": "user", "text": "Search the book"}])
+
+
+def test_pictures_attached_in_the_field_go_to_the_drawing(client, project, monkeypatch):
+    # Owner's notes 29.11 (82): a reference attached with the paperclip is sent along; one
+    # of another project is refused, and the prompt names it as a sample.
+    plan = {"chapter": "", "cast": [], "say": "Рисую.", "prompt": "A mill at dawn."}
+
+    class Plans(Planner):
+        def invoke_json(self, operation, messages, schema):
+            return schema.model_validate(plan)
+
+    drawn, prompts = [], []
+
+    class Painter:
+        def __init__(self, session, project_id):
+            pass
+
+        def generate(self, prompt, references, size=""):
+            prompts.append(prompt)
+            drawn.append(len(references))
+            return type("Result", (), {"data": PNG, "mime": "image/png"})()
+
+    monkeypatch.setattr("app.api.illustrations.TextModel", Plans)
+    monkeypatch.setattr("app.api.illustrations.ImageModel", Painter)
+    monkeypatch.setattr(illustrations, "search", lambda *a, **k: [])
+    monkeypatch.setattr(illustrations, "index_project", lambda *a: 0)
+    client.put(f"/api/projects/{project.id}/style", json={"style_id": "anime"})
+    own = upload(client, project)[0]
+    url = f"/api/illustrations/{client.post(f'/api/projects/{project.id}/illustrations').json()['id']}"
+    client.post(f"{url}/ask", json={"text": "мельница"})
+
+    done = client.post(f"{url}/draw", json={"reference_ids": [own["id"]]}).json()
+    assert drawn == [1] and done["messages"][-1]["reference_ids"] == [own["id"]]
+    assert prompts == ["A mill at dawn. Use reference 1 as the user's own sample for this picture."]
+    assert client.post(f"{url}/draw", json={"reference_ids": ["nope"]}).status_code == 404

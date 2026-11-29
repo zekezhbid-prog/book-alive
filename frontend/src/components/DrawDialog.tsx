@@ -1,4 +1,6 @@
 import { useState, type ReactNode, type Ref } from 'react'
+import { api } from '../api'
+import { errorText, useI18n } from '../i18n'
 import { FoldMark } from './FoldHead'
 import { zoomLink } from './Lightbox'
 
@@ -32,6 +34,46 @@ export function DrawnPicture({ url, urls }: { url: string; urls: string[] }) {
   )
 }
 
+/** The prompt's language: English, which the image model gets, or the interface's
+ *  (owner's notes 29.11, item 75: the same switch wherever a prompt is shown). */
+export function LangSwitch({ local, onLocal }: { local: boolean; onLocal: (local: boolean) => void }) {
+  const { t, lang } = useI18n()
+  if (lang === 'en') return null
+  return (
+    <div className="segmented small" role="group" aria-label={t('generate.prompt.lang')}>
+      <button className={local ? '' : 'active'} aria-pressed={!local} onClick={() => onLocal(false)}>
+        EN
+      </button>
+      <button className={local ? 'active' : ''} aria-pressed={local} onClick={() => onLocal(true)}>
+        {t('generate.prompt.lang.local')}
+      </button>
+    </div>
+  )
+}
+
+/** A read-only prompt in the interface language: translated on the press of the switch,
+ *  once (the rule that a model is called only on a press, decisions.md). */
+function useTranslated(projectId: string, text: string) {
+  const { t, lang } = useI18n()
+  const [local, setLocal] = useState(false)
+  const [done, setDone] = useState<{ text: string; local: string } | null>(null)
+  const [error, setError] = useState('')
+  const choose = (on: boolean) => {
+    setLocal(on)
+    setError('')
+    if (!on || done?.text === text) return
+    api.translatePrompt(projectId, text, lang).then(
+      (answer) => setDone({ text, local: answer.text }),
+      (e) => {
+        setError(errorText(t, e))
+        setLocal(false)
+      },
+    )
+  }
+  const ready = done?.text === text
+  return { local, choose, error, waiting: local && !ready, shown: local && ready ? done.local : text }
+}
+
 interface PromptFoldProps {
   title: ReactNode
   /** The prompt; `body` replaces it when the text needs more than a paragraph. */
@@ -43,11 +85,16 @@ interface PromptFoldProps {
   tools?: ReactNode
   /** Under the text while open: the copy button, the references. */
   children?: ReactNode
+  /** The project whose text model translates `text` when the switch asks for it. */
+  projectId?: string
 }
 
 /** A prompt in a message, folded behind an arrow (owner's notes 29.11, item 82: "keep it"). */
-export function PromptFold({ title, text = '', body, startOpen = false, tools, children }: PromptFoldProps) {
+export function PromptFold({ title, text = '', body, startOpen = false, tools, children, projectId }: PromptFoldProps) {
+  const { t } = useI18n()
   const [open, setOpen] = useState(startOpen)
+  const lang = useTranslated(projectId ?? '', text)
+  const translated = projectId !== undefined && !body
   return (
     <div className="stack prompt-fold">
       <div className="row bubble-head">
@@ -56,14 +103,72 @@ export function PromptFold({ title, text = '', body, startOpen = false, tools, c
           <span className="small muted">{title}</span>
         </button>
         <span className="spacer" />
+        {translated && open && <LangSwitch local={lang.local} onLocal={lang.choose} />}
         {tools}
       </div>
       {open && (
         <>
-          {body ?? <p className="prompt-full">{text}</p>}
+          {body ??
+            (lang.waiting ? (
+              <p className="chat-progress">{t('generate.prompt.translating')}</p>
+            ) : (
+              <p className="prompt-full">{lang.shown}</p>
+            ))}
+          {lang.error && <p className="error small">{lang.error}</p>}
           {children}
         </>
       )}
+    </div>
+  )
+}
+
+export interface RefItem {
+  id: string
+  url: string
+  /** Under the mouse: whose picture, or "the picture drawn before". */
+  title?: string
+}
+
+/** The references a prompt is drawn with, inside its message behind an arrow, a cross on
+ *  each (owner's notes 29.11, item 82). */
+export function RefFold({ items, onRemove, disabled = false }: { items: RefItem[]; onRemove?: (id: string) => void; disabled?: boolean }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  if (!items.length) return null
+  return (
+    <div className="stack ref-fold">
+      <button className="fold prompt-fold-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <FoldMark open={open} />
+        <span className="small muted">{t('refs.fold', { n: items.length })}</span>
+      </button>
+      {open && <RefThumbs items={items} onRemove={onRemove} disabled={disabled} />}
+    </div>
+  )
+}
+
+/** Small pictures in a row, a cross in the corner of each. */
+export function RefThumbs({ items, onRemove, disabled = false }: { items: RefItem[]; onRemove?: (id: string) => void; disabled?: boolean }) {
+  const { t } = useI18n()
+  return (
+    <div className="ref-thumbs">
+      {items.map((item) => (
+        <span key={item.id} className="ref-strip-item" title={item.title}>
+          <a {...zoomLink(items.map((i) => i.url), items.indexOf(item))}>
+            <img src={item.url} alt="" />
+          </a>
+          {onRemove && (
+            <button
+              className="ref-strip-remove"
+              disabled={disabled}
+              title={t('refs.remove')}
+              aria-label={t('refs.remove')}
+              onClick={() => onRemove(item.id)}
+            >
+              ✕
+            </button>
+          )}
+        </span>
+      ))}
     </div>
   )
 }

@@ -4,7 +4,7 @@ import { api, type ImageSize, type Scene, type SceneLine } from '../api'
 import { ask } from '../dialogs'
 import { errorText, useI18n } from '../i18n'
 import { Composer } from './Composer'
-import { Bubble, DialogLog, DrawnPicture, PromptFold } from './DrawDialog'
+import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold } from './DrawDialog'
 import { zoomLink } from './Lightbox'
 import { CopyIcon, RefreshIcon, UploadIcon } from './icons'
 import { useShowPrompt } from '../showPrompt'
@@ -13,6 +13,8 @@ type Busy = '' | 'prompt' | 'frame' | 'enrich' | 'apply' | 'upload'
 
 interface Props {
   scene: Scene
+  /** Its book: the text model that translates a prompt on the language switch (item 75). */
+  projectId: string
   aiReady: boolean
   onChange: (scene: Scene) => void
   /** A missing picture's name: the card's references window over the scene. */
@@ -32,7 +34,7 @@ interface Props {
  * is drawn here with its aspect ratio and fixed by a remark; "Add to the description" offers
  * a fuller description to apply. The lines are kept with the scene.
  */
-export function SceneDialog({ scene, aiReady, onChange, onAddReference, enrichAsk, enrichSub = -1, changeAsk = 0 }: Props) {
+export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReference, enrichAsk, enrichSub = -1, changeAsk = 0 }: Props) {
   const { t } = useI18n()
   const [text, setText] = useState('')
   const [said, setSaid] = useState('') // the user's words on screen while the model works
@@ -166,6 +168,14 @@ export function SceneDialog({ scene, aiReady, onChange, onAddReference, enrichAs
       return [{ role: 'assistant', kind: 'frame', image_id: next.frames[0]?.id ?? '' }]
     })
   }
+  const dropRef = async (imageId: string) => {
+    setError('')
+    try {
+      onChange(await api.chooseSceneReferences(scene.id, scene.references.map((r) => r.image_id).filter((id) => id !== imageId)))
+    } catch (e) {
+      setError(errorText(t, e))
+    }
+  }
   const copy = async () => {
     await navigator.clipboard.writeText(scene.prompt)
     setCopied(true)
@@ -239,13 +249,14 @@ export function SceneDialog({ scene, aiReady, onChange, onAddReference, enrichAs
       ) : (
         m.text && <p>{m.text}</p>
       )}
-      {m.kind === 'frame_prompt' && <PromptFold key={`frame-${n}`} title={t('dialog.prompt')} text={m.prompt} startOpen />}
+      {m.kind === 'frame_prompt' && <PromptFold key={`frame-${n}`} title={t('dialog.prompt')} text={m.prompt} projectId={projectId} startOpen />}
       {m.kind === 'prompt' && (
         <PromptFold
           // A newer prompt opens, the older ones fold.
           key={`prompt-${n}-${n === lastPrompt}`}
           title={t('scene.prompt')}
           text={m.prompt}
+          projectId={projectId}
           startOpen={n === lastPrompt}
           tools={
             n === lastPrompt && (
@@ -268,6 +279,15 @@ export function SceneDialog({ scene, aiReady, onChange, onAddReference, enrichAs
             </button>
           )}
         </PromptFold>
+      )}
+      {/* The pictures that go with the video, inside the prompt's message (item 82); the
+          last one stays, an empty choice would mean "by the rules" again. */}
+      {m.kind === 'prompt' && n === lastPrompt && (
+        <RefFold
+          items={scene.references.map((r) => ({ id: r.image_id, url: r.url, title: r.entity_name }))}
+          disabled={off || scene.references.length < 2}
+          onRemove={(ref) => void dropRef(ref)}
+        />
       )}
       {m.kind === 'frame' && <DrawnPicture url={frameUrl(m, n)} urls={frames} />}
     </Bubble>

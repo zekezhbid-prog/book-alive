@@ -852,3 +852,10 @@ button.tab { background: transparent; border: 0; border-bottom: 2px solid transp
 .prompt-fold { gap: 0; }
 .prompt-fold-head { gap: 6px; }
 .prompt-fold-head:hover .small, .prompt-fold-head:hover .fold-mark { color: var(--accent); }
+/* References inside a prompt's message and attachments inside the field (item 82). */
+.ref-fold { gap: 6px; }
+.ref-thumbs { display: flex; flex-wrap: wrap; gap: 8px; }
+.ref-thumbs img { width: 56px; height: 56px; object-fit: cover; border-radius: var(--radius-sm); display: block; }
+.composer-field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.composer-field .ref-thumbs { padding-top: 6px; }
+.composer-field .ref-thumbs img { width: 44px; height: 44px; }
