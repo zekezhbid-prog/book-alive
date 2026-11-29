@@ -10,11 +10,12 @@ from app.api.images import EXTENSIONS, MAX_IMAGE_BYTES, ImageOut, _sniff, _store
 from app.api.images import _out as image_out
 from app.config import settings
 from app.db import SessionDep
+from app.images import angles
 from app.images.generate import SIZES, ImageGenerationFailed, ImageModel, ImageModelNotConfigured
 from app.images.prompts import refine_image_prompt
 from app.images.styles import style_key, style_prompt
 from app.llm.calls import BadModelOutput, ModelNotConfigured, TextModel, estimate_tokens
-from app.models import Chapter, Entity, Image, Project, Scene, SceneSplit
+from app.models import Chapter, Entity, Episode, Image, Project, Scene, SceneSplit
 from app.scenes import export, service
 
 router = APIRouter(prefix="/api", tags=["scenes"])
@@ -35,6 +36,32 @@ class SceneBrief(BaseModel):
     has_prompt: bool
     # The latest first frame, for the scene's card on the section's page.
     cover: str = ""
+    # Its episode (owner's notes 29.11, items 69 to 73): one of one scene is not shown.
+    episode_id: str = ""
+    episode_title: str = ""
+    episode_summary: str = ""
+    episode_size: int = 1
+    position: int = 0
+
+
+class EpisodeRefOut(BaseModel):
+    image_id: str
+    url: str
+    # Whose picture it is, when it is a card's.
+    title: str = ""
+
+
+class EpisodeOut(BaseModel):
+    id: str
+    chapter_id: str
+    title: str
+    summary: str
+    scene_ids: list[str]
+    references: list[EpisodeRefOut]
+
+
+class EpisodeReferencesRequest(BaseModel):
+    image_ids: list[str] = Field(default_factory=list, max_length=20)
 
 
 class Participant(BaseModel):
@@ -97,6 +124,8 @@ class SceneOut(SceneBrief):
     chat: list["SceneLineOut"] = Field(default_factory=list)
     # The scene block by block, like a screenplay (owner's notes 28.11, items 67, 68).
     subscenes: list[SubsceneOut] = Field(default_factory=list)
+    # The pictures chosen for the whole episode; they go with this scene too (item 72).
+    episode_references: list[EpisodeRefOut] = Field(default_factory=list)
 
 
 class SceneLine(BaseModel):
@@ -225,7 +254,23 @@ def _brief(scene: Scene, chapter: Chapter | None, cover: str = "") -> SceneBrief
         stale=chapter is None or chapter.content_hash != scene.chapter_hash,
         has_prompt=bool(scene.prompt),
         cover=cover,
+        episode_id=scene.episode_id or "",
+        episode_title=scene.episode.title if scene.episode else "",
+        episode_summary=scene.episode.summary if scene.episode else "",
+        episode_size=len(scene.episode.scenes) if scene.episode else 1,
+        position=scene.position,
     )
+
+
+def _episode_refs(session: SessionDep, project: Project, episode: Episode | None) -> list:
+    return [
+        EpisodeRefOut(
+            image_id=image.id,
+            url=f"/api/images/{image.id}/file",
+            title=image.entity.name if image.entity else "",
+        )
+        for image in service.episode_references(session, project, episode)
+    ]
 
 
 def _full(session: SessionDep, scene: Scene, chapter: Chapter | None, project: Project) -> SceneOut:
@@ -276,6 +321,7 @@ def _full(session: SessionDep, scene: Scene, chapter: Chapter | None, project: P
             )
             for sub in scene.subscenes or []
         ],
+        episode_references=_episode_refs(session, project, scene.episode),
     )
 
 
@@ -306,7 +352,55 @@ def list_scenes(project_id: str, session: SessionDep) -> list[SceneBrief]:
     briefs = [
         _brief(scene, chapters.get(scene.chapter_id), covers.get(scene.id, "")) for scene in scenes
     ]
-    return sorted(briefs, key=lambda b: (b.chapter_position, b.paragraph_from))
+    # Chapter by chapter; in a chapter, episodes by where they start; in one, by its order.
+    starts: dict[str, int] = {}
+    for brief in briefs:
+        key = brief.episode_id or brief.id
+        starts[key] = min(starts.get(key, brief.paragraph_from), brief.paragraph_from)
+    return sorted(
+        briefs,
+        key=lambda b: (
+            b.chapter_position,
+            starts[b.episode_id or b.id],
+            b.episode_id,
+            b.position,
+            b.paragraph_from,
+        ),
+    )
+
+
+@router.get("/episodes/{episode_id}")
+def get_episode(episode_id: str, session: SessionDep) -> EpisodeOut:
+    episode = session.get(Episode, episode_id)
+    if episode is None:
+        raise HTTPException(404, "episode_not_found")
+    return _episode_out(session, episode)
+
+
+def _episode_out(session: SessionDep, episode: Episode) -> EpisodeOut:
+    project = session.get(Project, episode.project_id)
+    return EpisodeOut(
+        id=episode.id,
+        chapter_id=episode.chapter_id,
+        title=episode.title,
+        summary=episode.summary,
+        scene_ids=[s.id for s in episode.scenes],
+        references=_episode_refs(session, project, episode),
+    )
+
+
+@router.put("/episodes/{episode_id}/references")
+def choose_episode_references(
+    episode_id: str, body: EpisodeReferencesRequest, session: SessionDep
+) -> EpisodeOut:
+    """The pictures that go with every scene of the episode (owner's notes 29.11, item 72)."""
+    episode = session.get(Episode, episode_id)
+    if episode is None:
+        raise HTTPException(404, "episode_not_found")
+    project = session.get(Project, episode.project_id)
+    service.choose_episode_references(session, project, episode, body.image_ids)
+    session.commit()
+    return _episode_out(session, episode)
 
 
 @router.get("/chapters/{chapter_id}/scenes/estimate")
@@ -412,6 +506,7 @@ def pick_proposal(chapter_id: str, number: int, session: SessionDep) -> SceneBri
             service.break_down(
                 session, model, session.get(Project, scene.project_id), scene, chapter
             )
+            service.spread(session, scene)
         except Exception:  # noqa: BLE001 - the card is made either way
             session.rollback()
     return _brief(scene, chapter)
@@ -435,6 +530,7 @@ def get_scene(scene_id: str, session: SessionDep) -> SceneOut:
 @router.delete("/scenes/{scene_id}", status_code=204)
 def delete_scene(scene_id: str, session: SessionDep) -> None:
     scene, _, _ = _scene(session, scene_id)
+    service.drop_from_episode(session, scene)
     session.delete(scene)  # its frames stay as pictures without a scene
     session.commit()
 
@@ -560,6 +656,7 @@ def rebuild(scene_id: str, session: SessionDep) -> SceneOut:
     model = _text_model(session, project.id, "prompts")
     try:
         service.break_down(session, model, project, scene, chapter)
+        service.spread(session, scene)
     except BadModelOutput as exc:
         raise HTTPException(502, f"bad_model_output: {exc}") from exc
     except Exception as exc:
@@ -608,9 +705,15 @@ def generate_frame(
     except ImageModelNotConfigured as exc:
         raise HTTPException(409, str(exc)) from exc
     refs = service.references(session, project, scene, chapter) if chapter else []
+    shared = [
+        i
+        for i in service.episode_references(session, project, scene.episode)
+        if i.id not in {r.image.id for r in refs}
+    ]
+    pictures = [*(r.image for r in refs), *shared][: angles.DRAWING_LIMIT]
     try:
         size = body.size if body else ""
-        result = model.generate(prompt, [settings.files_dir / r.image.path for r in refs], size)
+        result = model.generate(prompt, [settings.files_dir / p.path for p in pictures], size)
     except ImageGenerationFailed as exc:
         raise HTTPException(502, f"provider_error: {exc}") from exc
     mime = result.mime if result.mime in EXTENSIONS else "image/png"
@@ -624,7 +727,7 @@ def generate_frame(
             style_key=style_key(project),
             prompt=prompt,
             # Kept so that a changed prompt redraws the frame from the same pictures.
-            reference_ids=[r.image.id for r in refs],
+            reference_ids=[p.id for p in pictures],
             filename="",
             path=relative,
             mime=mime,

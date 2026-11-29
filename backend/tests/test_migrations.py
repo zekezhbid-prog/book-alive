@@ -60,3 +60,60 @@ def test_existing_conversation_becomes_the_first_chat_thread(client):
         assert list(owners) == [threads[0][0]]
     with engine.begin() as connection:
         connection.execute(text("DELETE FROM projects WHERE id = 'mig9'"))
+
+
+def test_scenes_become_episodes_and_blocks_become_scenes(client):
+    """0033: a scene is an episode of one scene; a scene of several blocks becomes an
+    episode of one scene per block, the first keeping the prompt (owner's decision 29.11)."""
+    import json
+
+    from alembic import command
+    from alembic.config import Config
+
+    from app.config import BACKEND_DIR
+
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    engine = get_engine()
+    block = {"heading": "", "past": False, "cast": [], "entity_ids": [], "lines": [], "goal": ""}
+    blocks = [
+        {**block, "from": 0, "to": 1, "heading": "Двор", "action": "Идёт."},
+        {**block, "from": 2, "to": 3, "action": "Стоит."},
+    ]
+    command.downgrade(config, "0032")
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO projects (id, title, author, mode, source_filename, "
+                    "split_method, style_id, style_text, created_at) VALUES ('mig33', 'M', '', "
+                    "'reader', '', 'manual', '', '', now())"
+                )
+            )
+            for n, subs in enumerate([[], blocks]):
+                connection.execute(
+                    text(
+                        "INSERT INTO scenes (id, project_id, chapter_id, chapter_hash, "
+                        "paragraph_from, paragraph_to, title, summary, vivid, origin, "
+                        "entity_ids, prompt, reference_ids, chat, subscenes, created_at) "
+                        "VALUES (:id, 'mig33', 'c', 'h', 0, 3, :title, 'Всё.', false, 'auto', "
+                        "'[]', 'P', '[]', '[]', CAST(:subs AS JSON), now())"
+                    ),
+                    {"id": f"mig33s{n}", "title": f"Сцена {n}", "subs": json.dumps(subs)},
+                )
+    finally:
+        command.upgrade(config, "head")
+    with engine.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT s.id, s.title, s.prompt, s.position, s.paragraph_from, e.title "
+                "FROM scenes s JOIN episodes e ON e.id = s.episode_id "
+                "WHERE s.project_id = 'mig33' ORDER BY e.title, s.position"
+            )
+        ).all()
+    assert [(r[1], r[2], r[3], r[4], r[5]) for r in rows] == [
+        ("Сцена 0", "P", 0, 0, "Сцена 0"),
+        ("Двор", "P", 0, 0, "Сцена 1"),
+        ("Сцена 1 2", "", 1, 2, "Сцена 1"),
+    ]
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM projects WHERE id = 'mig33'"))

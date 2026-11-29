@@ -408,6 +408,28 @@ class Image(Base):
     entity: Mapped[Entity | None] = relationship(back_populates="images")
 
 
+class Episode(Base):
+    """Scenes close in sense that make one action together (owner's notes 29.11, items 69 to
+    73): a chapter holds episodes, an episode holds scenes in order. An episode of one scene
+    is not shown as a level of its own. Its references go with every scene of it."""
+
+    __tablename__ = "episodes"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    chapter_id: Mapped[str] = mapped_column(String(32), index=True)
+    title: Mapped[str] = mapped_column(String(300), default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    # Pictures of the project chosen once for every scene of the episode (item 72).
+    reference_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    scenes: Mapped[list["Scene"]] = relationship(
+        back_populates="episode", order_by="Scene.position", passive_deletes=True
+    )
+
+
 class Scene(Base):
     """A stretch of one chapter to bring to life. Read-only for the user, except the prompt."""
 
@@ -435,6 +457,12 @@ class Scene(Base):
     # one time, one action each, a remembered event its own block; empty for older scenes.
     subscenes: Mapped[list[dict]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(default=now)
+    # Its episode and its place in it (owner's notes 29.11, items 69 to 73).
+    episode_id: Mapped[str | None] = mapped_column(
+        ForeignKey("episodes.id", ondelete="CASCADE"), index=True, default=None
+    )
+    position: Mapped[int] = mapped_column(default=0)
+    episode: Mapped[Episode | None] = relationship(back_populates="scenes")
 
 
 class SceneSplit(Base):

@@ -6,10 +6,12 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_engine
+from app.images.styles import style_key
 from app.models import (
     Chapter,
     Entity,
     EntityFact,
+    Episode,
     Image,
     Project,
     Scene,
@@ -612,12 +614,18 @@ def test_rebuild_and_edit_a_sub_scene(client, session, book, monkeypatch):
     monkeypatch.setattr("app.api.scenes.TextModel", lambda *a: BreakdownModel())
     scene = _scene(session, book)
     out = client.post(f"/api/scenes/{scene.id}/rebuild").json()
-    assert [s["heading"] for s in out["subscenes"]] == ["У мельницы — рассвет", "Внутри мельницы"]
-    assert out["subscenes"][1]["cast"] == ["Лана"]
+    # Each block is a scene of the episode now (owner's decision 29.11): this one keeps the
+    # first, the second is a new scene after it.
+    assert [s["heading"] for s in out["subscenes"]] == ["У мельницы — рассвет"]
+    assert out["episode_size"] == 2 and out["episode_title"] == "Ключ"
+    scenes = client.get(f"/api/projects/{book.id}/scenes").json()
+    second = next(s for s in scenes if s["episode_id"] == out["episode_id"] and s["position"] == 1)
+    second = client.get(f"/api/scenes/{second['id']}").json()
+    assert second["subscenes"][0]["cast"] == ["Лана"]
     edited = client.put(
-        f"/api/scenes/{scene.id}/subscenes/1", json={"action": "Лана кладёт ключ на стол."}
+        f"/api/scenes/{second['id']}/subscenes/0", json={"action": "Лана кладёт ключ на стол."}
     ).json()
-    assert edited["subscenes"][1]["action"] == "Лана кладёт ключ на стол."
+    assert edited["subscenes"][0]["action"] == "Лана кладёт ключ на стол."
     assert "Лана кладёт ключ на стол." in edited["summary"]
     assert (
         client.put(f"/api/scenes/{scene.id}/subscenes/5", json={"action": "x"}).status_code == 404
@@ -648,7 +656,7 @@ def test_a_scene_picked_from_the_proposals_is_broken_down_at_once(
     session.commit()
     brief = client.post(f"/api/chapters/{book.mill.id}/scenes/proposals/0").json()
     scene = client.get(f"/api/scenes/{brief['id']}").json()
-    assert len(scene["subscenes"]) == 2
+    assert len(scene["subscenes"]) == 1 and scene["episode_size"] == 2
     # Picked again: the same card, not broken down anew over the author's changes.
     client.put(f"/api/scenes/{brief['id']}/subscenes/0", json={"action": "Своё."})
     client.post(f"/api/chapters/{book.mill.id}/scenes/proposals/0")
@@ -663,3 +671,59 @@ def test_enrich_of_one_sub_scene_reads_only_its_paragraphs(session, book):
     assert "Ростан подходит к мельнице." in model.context
     scene_part = model.context.split("Scene text:")[1].split("Before the scene:")[0]
     assert "серебряный ключ" not in scene_part
+
+
+# ---------- episodes (owner's notes 29.11, items 69 to 73) ----------
+
+
+def test_a_new_scene_is_an_episode_of_one_scene(client, session, book):
+    scene = _scene(session, book)
+    brief = client.get(f"/api/projects/{book.id}/scenes").json()[0]
+    assert brief["episode_id"] == scene.episode_id and brief["episode_size"] == 1
+    assert brief["episode_title"] == "Ключ"
+
+
+def test_a_rebuilt_scene_spreads_its_blocks_in_place(session, book):
+    """Blocks of a scene in the middle of an episode go right after it; later ones move."""
+    first = _scene(session, book)
+    later = service.mark_scene(session, book.mill, 4, 5, "Потом")
+    later.episode = first.episode
+    later.position = 1
+    session.commit()
+    service.break_down(session, BreakdownModel(), book, first, book.mill)
+    made = service.spread(session, first)
+    assert [s.position for s in made] == [0, 1] and later.position == 2
+    session.expire_all()
+    assert [s.title for s in first.episode.scenes] == [
+        "У мельницы — рассвет",
+        "Внутри мельницы",
+        "Потом",
+    ]
+    assert (made[1].paragraph_from, made[1].paragraph_to) == (2, 3)
+    # A single block is not numbered.
+    assert made[1].summary.startswith("Внутри мельницы\nЛана молча")
+
+
+def test_episode_references_go_with_every_scene(client, session, book):
+    scene = _scene(session, book)
+    key = style_key(book)
+    other = Image(
+        project_id=book.id, origin="upload", style_key=key, path="x.png", mime="image/png"
+    )
+    session.add(other)
+    session.commit()
+    url = f"/api/episodes/{scene.episode_id}"
+    chosen = client.put(f"{url}/references", json={"image_ids": [other.id, "nope"]}).json()
+    assert [r["image_id"] for r in chosen["references"]] == [other.id]
+    assert chosen["scene_ids"] == [scene.id]
+    shown = client.get(f"/api/scenes/{scene.id}").json()["episode_references"]
+    assert [r["image_id"] for r in shown] == [other.id]
+    assert client.get("/api/episodes/nope").status_code == 404
+
+
+def test_deleting_the_last_scene_deletes_its_episode(client, session, book):
+    scene = _scene(session, book)
+    episode_id = scene.episode_id
+    assert client.delete(f"/api/scenes/{scene.id}").status_code == 204
+    session.expire_all()
+    assert session.get(Episode, episode_id) is None

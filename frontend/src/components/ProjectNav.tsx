@@ -34,7 +34,7 @@ interface Props {
 export default function ProjectNav({ project, activeChapter, onAddChapter, onMoveChapter, onDeleteChapter, ...given }: Props) {
   const { t } = useI18n()
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const { entityId, sceneId } = useParams()
   const base = `/projects/${project.id}`
   // The search dialogs start from the chapter the user was last reading.
@@ -86,6 +86,16 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
   const toggleChapter = (id: string) =>
     setFoldedChapters((folded) => {
       const next = new Set(folded)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  // Episodes of several scenes opened in the tree (owner's notes 29.11, item 69); the one
+  // with the open scene or the open episode is open anyway.
+  const [openEpisodes, setOpenEpisodes] = useState<Set<string>>(new Set())
+  const openEpisode = new URLSearchParams(search).get('episode') ?? ''
+  const toggleEpisode = (id: string) =>
+    setOpenEpisodes((open) => {
+      const next = new Set(open)
       if (!next.delete(id)) next.add(id)
       return next
     })
@@ -194,39 +204,72 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
             {t('scenes.vivid.toggle')}
           </button>
         )}
-        {scenes?.map((item, i) => (
-          <div key={item.id}>
-            {item.chapter_id !== scenes[i - 1]?.chapter_id && (
+        {/* A tree: chapter, then episode, then scene; an episode of one scene is not a
+            level of its own, its scene sits right under the chapter (items 69, 70). */}
+        {scenes?.map((item, i) => {
+          const grouped = item.episode_size > 1
+          const folded = foldedChapters.has(item.chapter_id)
+          const episodeOpen =
+            openEpisodes.has(item.episode_id) ||
+            openEpisode === item.episode_id ||
+            scenes.some((s) => s.episode_id === item.episode_id && s.id === sceneId)
+          return (
+            <div key={item.id}>
+              {item.chapter_id !== scenes[i - 1]?.chapter_id && (
+                <button
+                  className="nav-group"
+                  aria-expanded={!folded}
+                  onClick={() => toggleChapter(item.chapter_id)}
+                >
+                  <span className="nav-group-chevron">{folded ? '▸' : '▾'}</span>
+                  <span className="grow">{item.chapter_title || t('book.untitled')}</span>
+                </button>
+              )}
+              {grouped && item.episode_id !== scenes[i - 1]?.episode_id && (
+                <div className="row nav-episode" hidden={folded}>
+                  <button
+                    className="nav-episode-fold"
+                    aria-expanded={episodeOpen}
+                    title={t(episodeOpen ? 'episode.fold' : 'episode.unfold')}
+                    aria-label={t(episodeOpen ? 'episode.fold' : 'episode.unfold')}
+                    onClick={() => toggleEpisode(item.episode_id)}
+                  >
+                    {episodeOpen ? '▾' : '▸'}
+                  </button>
+                  <button
+                    className={`chapter-link entity-link grow ${openEpisode === item.episode_id && !sceneId ? 'active' : ''}`}
+                    onClick={() => {
+                      setOpenEpisodes((open) => new Set(open).add(item.episode_id))
+                      navigate(`${base}/scenes?episode=${item.episode_id}`)
+                    }}
+                  >
+                    <span>{item.episode_title || t('book.untitled')}</span>
+                    <span className="faint small">{item.episode_size}</span>
+                  </button>
+                </div>
+              )}
               <button
-                className="nav-group"
-                aria-expanded={!foldedChapters.has(item.chapter_id)}
-                onClick={() => toggleChapter(item.chapter_id)}
+                className={`chapter-link entity-link ${grouped ? 'nav-in-episode' : ''} ${item.id === sceneId ? 'active' : ''}`}
+                hidden={folded || (grouped && !episodeOpen)}
+                onClick={() => navigate(`${base}/scenes/${item.id}`)}
               >
-                <span className="nav-group-chevron">{foldedChapters.has(item.chapter_id) ? '▸' : '▾'}</span>
-                <span className="grow">{item.chapter_title || t('book.untitled')}</span>
+                <span>{grouped ? t('scene.number', { n: item.position + 1 }) : item.title || t('book.untitled')}</span>
+                {item.stale && <span className="dot" title={t('scene.stale')} />}
+                {item.has_prompt && (
+                  <span className="has-prompt" title={t('scenes.has_prompt')}>
+                    ✓
+                  </span>
+                )}
+                {/* The star on the right, so the titles line up on the left (owner's notes, item 42). */}
+                {showVivid && item.vivid && (
+                  <span className="vivid" title={t('scenes.vivid')}>
+                    ★
+                  </span>
+                )}
               </button>
-            )}
-            <button
-              className={`chapter-link entity-link ${item.id === sceneId ? 'active' : ''}`}
-              hidden={foldedChapters.has(item.chapter_id)}
-              onClick={() => navigate(`${base}/scenes/${item.id}`)}
-            >
-              <span>{item.title || t('book.untitled')}</span>
-              {item.stale && <span className="dot" title={t('scene.stale')} />}
-              {item.has_prompt && (
-                <span className="has-prompt" title={t('scenes.has_prompt')}>
-                  ✓
-                </span>
-              )}
-              {/* The star on the right, so the titles line up on the left (owner's notes, item 42). */}
-              {showVivid && item.vivid && (
-                <span className="vivid" title={t('scenes.vivid')}>
-                  ★
-                </span>
-              )}
-            </button>
-          </div>
-        ))}
+            </div>
+          )
+        })}
       </>
     ),
   }

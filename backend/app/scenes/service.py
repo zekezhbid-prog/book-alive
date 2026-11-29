@@ -22,6 +22,7 @@ from app.models import (
     KIND_ITEM,
     Chapter,
     Entity,
+    Episode,
     Image,
     Project,
     Scene,
@@ -273,6 +274,7 @@ def scene_from_proposal(session: Session, chapter: Chapter, proposal: dict) -> S
         origin="auto",
         entity_ids=list(proposal["entity_ids"]),
     )
+    own_episode(scene)
     session.add(scene)
     session.commit()
     return scene
@@ -323,6 +325,7 @@ def mark_scene(session: Session, chapter: Chapter, start: int, end: int, title: 
         origin="manual",
         entity_ids=entities_in(session, chapter.project_id, story, []),
     )
+    own_episode(scene)
     session.add(scene)
     session.commit()
     return scene
@@ -403,7 +406,10 @@ def render_subscenes(subscenes: list[dict]) -> str:
     """The scene's text made of its blocks: what the video prompt and the export read."""
     blocks = []
     for n, sub in enumerate(subscenes, 1):
-        rows = [f"{n}. {sub['heading']}".rstrip(". ") if sub["heading"] else f"{n}."]
+        if len(subscenes) == 1:  # a scene of one block (an episode's scene) has no number
+            rows = [sub["heading"]] if sub["heading"] else []
+        else:
+            rows = [f"{n}. {sub['heading']}".rstrip(". ") if sub["heading"] else f"{n}."]
         if sub["action"]:
             rows.append(sub["action"])
         for line in sub["lines"]:
@@ -501,6 +507,99 @@ def break_down(
         ]
     set_subscenes(scene, subscenes)
     session.commit()
+
+
+# ---------- episodes (owner's notes 29.11, items 69 to 73) ----------
+
+
+def own_episode(scene: Scene) -> Episode:
+    """A new scene is an episode of one scene until scenes are added to it."""
+    scene.episode = Episode(
+        project_id=scene.project_id,
+        chapter_id=scene.chapter_id,
+        title=scene.title,
+        summary=scene.summary,
+    )
+    scene.position = 0
+    return scene.episode
+
+
+def spread(session: Session, scene: Scene) -> list[Scene]:
+    """The blocks of a broken-down scene become scenes of its episode, in order (item 67 as
+    decided on 29.11.2026). The scene keeps the first block and its prompt, dialogue and
+    references; the others are new scenes after it. Returns the scenes made of the blocks."""
+    episode = scene.episode or own_episode(scene)
+    blocks = [dict(b) for b in scene.subscenes or []]
+    if len(blocks) < 2:
+        return [scene]
+    if len(episode.scenes) <= 1:
+        # The scene was the whole episode: its text before the split is the episode's.
+        episode.title = scene.title
+        episode.summary = render_subscenes(blocks)
+    for later in episode.scenes:
+        if later is not scene and later.position > scene.position:
+            later.position += len(blocks) - 1
+    made = [scene]
+    for n, block in enumerate(blocks):
+        target = scene
+        if n:
+            target = Scene(
+                project_id=scene.project_id,
+                chapter_id=scene.chapter_id,
+                chapter_hash=scene.chapter_hash,
+                origin=scene.origin,
+                vivid=False,
+                episode=episode,
+                position=scene.position + n,
+            )
+            session.add(target)
+            made.append(target)
+        target.paragraph_from, target.paragraph_to = block["from"], block["to"]
+        target.title = (block["heading"] or f"{episode.title} {n + 1}")[:300]
+        target.entity_ids = list(block.get("entity_ids") or scene.entity_ids)
+        set_subscenes(target, [block])
+    session.commit()
+    return made
+
+
+def episode_references(session: Session, project: Project, episode: Episode | None) -> list[Image]:
+    """The pictures chosen once for every scene of the episode (item 72), those still there
+    and in the project's current style."""
+    if episode is None:
+        return []
+    key = style_key(project)
+    pictures = [session.get(Image, i) for i in episode.reference_ids or []]
+    return [p for p in pictures if p is not None and p.style_key == key]
+
+
+def choose_episode_references(
+    session: Session, project: Project, episode: Episode, image_ids: list[str]
+) -> None:
+    """The user's choice: pictures of this project in its current style, in the given order."""
+    key = style_key(project)
+    allowed = set(
+        session.scalars(
+            select(Image.id).where(
+                Image.project_id == project.id,
+                Image.id.in_(image_ids),
+                Image.style_key == key,
+            )
+        ).all()
+    )
+    episode.reference_ids = [i for i in dict.fromkeys(image_ids) if i in allowed]
+
+
+def drop_from_episode(session: Session, scene: Scene) -> None:
+    """Before a scene is deleted: an episode left without scenes goes too, the others
+    close the gap."""
+    episode = scene.episode
+    if episode is None:
+        return
+    rest = [s for s in episode.scenes if s is not scene]
+    for n, other in enumerate(rest):
+        other.position = n
+    if not rest:
+        session.delete(episode)
 
 
 # ---------- references ----------

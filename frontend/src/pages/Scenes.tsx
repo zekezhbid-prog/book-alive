@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   api,
   peek,
@@ -13,7 +13,9 @@ import {
   type SceneBrief,
   type SceneProposal,
 } from '../api'
-import CardGrid from '../components/CardGrid'
+import CardGrid, { type Tile } from '../components/CardGrid'
+import EpisodeView from '../components/EpisodeView'
+import { RefThumbs } from '../components/DrawDialog'
 import { ReferenceChat } from '../components/ReferenceChat'
 import SceneExport from '../components/SceneExport'
 import { SceneDialog } from '../components/SceneDialog'
@@ -24,7 +26,7 @@ import { MicButton } from '../components/MicButton'
 import ProjectHeader from '../components/ProjectHeader'
 import ProjectNav from '../components/ProjectNav'
 import DescriptionEditor from '../components/DescriptionEditor'
-import { errorText, useI18n } from '../i18n'
+import { errorText, useI18n, type Translate } from '../i18n'
 import { saveView, useView } from '../view'
 import { ask } from '../dialogs'
 import { ProposalList } from '../components/SceneProposals'
@@ -38,6 +40,9 @@ type Participant = Scene['participants'][number]
 export default function Scenes() {
   const { t } = useI18n()
   const { projectId = '', sceneId } = useParams()
+  const [search] = useSearchParams()
+  // An episode of several scenes open in the field (owner's notes 29.11, items 70 to 73).
+  const episodeId = sceneId ? '' : (search.get('episode') ?? '')
   const navigate = useNavigate()
   // The last answers are shown at once (no blink when switching tabs), then refreshed.
   const [project, setProject] = useState<Project | null>(() => peek.project(projectId) ?? null)
@@ -83,7 +88,7 @@ export default function Scenes() {
           <div className="chapter stack">
             {error && <p className="error">{error}</p>}
             {/* Nothing open: every scene as a tile, marking by hand and splitting with AI first. */}
-            {list && !sceneId && (
+            {list && !sceneId && !episodeId && (
               <CardGrid
                 actions={[
                   {
@@ -101,34 +106,35 @@ export default function Scenes() {
                     disabled: !project.chapters.length,
                   },
                 ]}
-                tiles={list.map((item) => ({
-                  id: item.id,
-                  title: item.title || t('book.untitled'),
-                  text: item.summary,
-                  meta: item.chapter_title || t('book.untitled'),
-                  cover: item.cover,
-                  mark: item.vivid ? (
-                    <span className="vivid" title={t('scenes.vivid')}>
-                      ★{' '}
-                    </span>
-                  ) : undefined,
-                  extra: (
-                    <>
-                      {item.stale && <span className="dot" title={t('scene.stale')} />}
-                      {item.has_prompt && (
-                        <span className="has-prompt" title={t('scenes.has_prompt')}>
-                          ✓
-                        </span>
-                      )}
-                    </>
-                  ),
-                }))}
-                onOpen={(id) => navigate(`/projects/${projectId}/scenes/${id}`)}
+                tiles={episodeTiles(list, sceneTile, t)}
+                onOpen={(id) =>
+                  navigate(
+                    id.startsWith('episode:')
+                      ? `/projects/${projectId}/scenes?episode=${id.slice('episode:'.length)}`
+                      : `/projects/${projectId}/scenes/${id}`,
+                  )
+                }
+              />
+            )}
+            {list && episodeId && (
+              <EpisodeView
+                key={episodeId}
+                projectId={projectId}
+                episodeId={episodeId}
+                scenes={list.filter((s) => s.episode_id === episodeId)}
+                onClose={() => navigate(`/projects/${projectId}/scenes`)}
+                onOpenScene={(id) => navigate(`/projects/${projectId}/scenes/${id}`)}
               />
             )}
             {scene && sceneId && (
               <SceneView
-                onClose={() => navigate(`/projects/${projectId}/scenes`)}
+                onClose={() =>
+                  navigate(
+                    scene.episode_size > 1
+                      ? `/projects/${projectId}/scenes?episode=${scene.episode_id}`
+                      : `/projects/${projectId}/scenes`,
+                  )
+                }
                 key={scene.id}
                 projectId={projectId}
                 scene={scene}
@@ -159,6 +165,57 @@ export default function Scenes() {
       )}
     </>
   )
+}
+
+/** A scene's tile in the section's grid or in its episode. */
+function sceneTile(item: SceneBrief, t: Translate): Tile {
+  return {
+    id: item.id,
+    title: item.title || t('book.untitled'),
+    text: item.summary,
+    meta: item.chapter_title || t('book.untitled'),
+    cover: item.cover,
+    mark: item.vivid ? (
+      <span className="vivid" title={t('scenes.vivid')}>
+        ★{' '}
+      </span>
+    ) : undefined,
+    extra: (
+      <>
+        {item.stale && <span className="dot" title={t('scene.stale')} />}
+        {item.has_prompt && (
+          <span className="has-prompt" title={t('scenes.has_prompt')}>
+            ✓
+          </span>
+        )}
+      </>
+    ),
+  }
+}
+
+/** The grid's tiles: an episode of several scenes is one tile with its own title and text;
+ *  an episode of one scene is that scene (owner's notes 29.11, item 70). */
+function episodeTiles(
+  list: SceneBrief[],
+  tile: typeof sceneTile,
+  t: Translate,
+): Tile[] {
+  const tiles: Tile[] = []
+  list.forEach((item, i) => {
+    if (item.episode_size <= 1) return void tiles.push(tile(item, t))
+    if (item.episode_id === list[i - 1]?.episode_id) return
+    const scenes = list.filter((s) => s.episode_id === item.episode_id)
+    tiles.push({
+      id: `episode:${item.episode_id}`,
+      title: item.episode_title || t('book.untitled'),
+      text: item.episode_summary || scenes.map((s) => s.title).join(' · '),
+      meta: `${item.chapter_title || t('book.untitled')} · ${t('episode.scenes', { n: scenes.length })}`,
+      cover: scenes.find((s) => s.cover)?.cover,
+      mark: scenes.some((s) => s.vivid) ? <span className="vivid">★ </span> : undefined,
+      extra: scenes.every((s) => s.has_prompt) ? <span className="has-prompt">✓</span> : undefined,
+    })
+  })
+  return tiles
 }
 
 /** The chapter the reader was last in, or the first one. */
@@ -625,6 +682,13 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
         onToggle={() => setFold((now) => ({ ...now, refs: !now.refs }))}
       />
       <div className="stack" hidden={!fold.refs}>
+      {/* The episode's pictures come with the scene by themselves (item 72). */}
+      {scene.episode_references.length > 0 && (
+        <div className="stack">
+          <span className="small muted">{t('episode.refs')}</span>
+          <RefThumbs items={scene.episode_references.map((r) => ({ id: r.image_id, url: r.url, title: r.title }))} />
+        </div>
+      )}
       {/* What the scene still lacks, at a glance (owner's notes 28.11, item 49). */}
       {!scene.participants.length ? (
         <p className="scene-status ok small">✓ {t('scene.status.refs.none')}</p>

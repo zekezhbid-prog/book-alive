@@ -570,6 +570,30 @@ export interface SceneBrief {
   has_prompt: boolean
   /** The latest first frame, for the scene's tile. */
   cover?: string
+  /** Its episode (owner's notes 29.11, items 69 to 73); one of one scene is not shown. */
+  episode_id: string
+  episode_title: string
+  episode_summary: string
+  episode_size: number
+  /** Its place in the episode, from 0. */
+  position: number
+}
+
+/** A picture chosen for every scene of an episode (item 72). */
+export interface EpisodeRef {
+  image_id: string
+  url: string
+  /** Whose picture, when it is a card's. */
+  title: string
+}
+
+export interface Episode {
+  id: string
+  chapter_id: string
+  title: string
+  summary: string
+  scene_ids: string[]
+  references: EpisodeRef[]
 }
 
 /** Asked before a scene export; everything else comes from the cards. */
@@ -606,6 +630,8 @@ export interface Scene extends SceneBrief {
   chat: Required<SceneLine>[]
   /** The scene block by block, like a screenplay; empty for older scenes. */
   subscenes: Subscene[]
+  /** The episode's own pictures; they go with this scene too (item 72). */
+  episode_references: EpisodeRef[]
 }
 
 /** One place, one time, one action; a remembered event is a block of its own. */
@@ -1025,6 +1051,10 @@ export const api = {
   saveScenePrompt: (id: string, prompt: string) =>
     request<Scene>('PUT', `/scenes/${id}/prompt`, { prompt }),
   /** The user's own choice of the pictures that go with the scene; empty: back to the rules. */
+  episode: (id: string) => request<Episode>('GET', `/episodes/${id}`),
+  /** The pictures that go with every scene of the episode (item 72). */
+  chooseEpisodeReferences: (id: string, imageIds: string[]) =>
+    request<Episode>('PUT', `/episodes/${id}/references`, { image_ids: imageIds }),
   chooseSceneReferences: (id: string, imageIds: string[]) =>
     request<Scene>('PUT', `/scenes/${id}/references`, { image_ids: imageIds }),
   generateSceneFrame: (id: string, prompt: string, size: ImageSize = '1:1') =>
