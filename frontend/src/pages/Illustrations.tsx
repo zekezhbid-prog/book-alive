@@ -296,7 +296,8 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
                 <p className="small prompt-last">{m.prompt}</p>
               </details>
             )}
-            {m.reference_urls.length > 0 && (
+            {/* Item 80: a drawn picture does not repeat the references it was drawn from. */}
+            {m.reference_urls.length > 0 && !m.image_url && (
               <div className="used-refs">
                 {m.reference_urls.map((url, k) => (
                   <a key={url} {...zoomLink(m.reference_urls, k)}>
@@ -339,7 +340,14 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
         ))}
         {busy && (
           <div className="illustration-bubble assistant">
-            <p className="muted">{busy === 'think' ? t('images.thinking') : t('images.drawing')}</p>
+            {/* The book is searched only until a prompt is planned (item 81). */}
+            <p className="muted">
+              {busy !== 'think'
+                ? t('images.drawing')
+                : item?.messages.some((m) => m.prompt)
+                  ? t('images.reworking')
+                  : t('images.thinking')}
+            </p>
           </div>
         )}
         <div ref={end} />

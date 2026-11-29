@@ -150,9 +150,6 @@ export default function Entities({ kind }: { kind: EntityKind }) {
     mark: item.uncertain ? <span className="uncertain-mark">? </span> : undefined,
     extra: item.stale ? <span className="dot" title={t('entities.stale.hint')} /> : undefined,
     faded: item.uncertain,
-    corner: item.uncertain
-      ? { icon: <CheckIcon />, label: t('entities.confirm'), onClick: () => setUncertain(item.id, false) }
-      : { icon: <QuestionIcon />, label: t('entities.doubt'), onClick: () => setUncertain(item.id, true) },
   })
   const setUncertain = (id: string, uncertain: boolean) => {
     setList((had) => had && had.map((e) => (e.id === id ? { ...e, uncertain } : e)))
@@ -331,6 +328,10 @@ export default function Entities({ kind }: { kind: EntityKind }) {
                   navigate(`/projects/${projectId}/${section}/${next.id}`)
                 }}
                 onRebuild={running ? undefined : () => setRebuilding(true)}
+                onUncertain={(uncertain) => {
+                  setEntity({ ...entity, uncertain })
+                  setUncertain(entity.id, uncertain)
+                }}
                 onDelete={async () => {
                   if (!(await ask(t('entities.delete.confirm', { name: entity.name })))) return
                   api.deleteEntity(entity.id).then(() => {
@@ -412,6 +413,8 @@ interface CardProps {
   onDelete: () => void
   /** Opens "Improve" (wishes, merge, the book read again); missing while a run is going. */
   onRebuild?: () => void
+  /** The "in question" mark: send the card back to doubt, or confirm it. */
+  onUncertain: (uncertain: boolean) => void
   entity: Entity
   projectId: string
   onChanged: (shown: Entity) => void
@@ -422,7 +425,7 @@ interface CardProps {
 
 /** Facts are read-only; who is who is the user's call, hence merge and split.
  *  Top to bottom: name, references, description, mentions by chapter. */
-function Card({ onClose, onDelete, onRebuild, entity, projectId, onChanged, onError, gallery }: CardProps) {
+function Card({ onClose, onDelete, onRebuild, onUncertain, entity, projectId, onChanged, onError, gallery }: CardProps) {
   const { t } = useI18n()
   // Only the description starts open; the rest is a click away.
   const [factsOpen, setFactsOpen] = useState(false)
@@ -448,6 +451,15 @@ function Card({ onClose, onDelete, onRebuild, entity, projectId, onChanged, onEr
       <div className="stack">
         <div className="row card-head">
           <h1 className="entity-name grow">{entity.name}</h1>
+          <button
+            className="btn ghost icon"
+            title={t(entity.uncertain ? 'entities.confirm' : 'entities.doubt')}
+            aria-label={t(entity.uncertain ? 'entities.confirm' : 'entities.doubt')}
+            aria-pressed={Boolean(entity.uncertain)}
+            onClick={() => onUncertain(!entity.uncertain)}
+          >
+            {entity.uncertain ? <CheckIcon /> : <QuestionIcon />}
+          </button>
           <button
             className="btn ghost icon"
             title={t(onRebuild ? 'improve.button' : 'improve.busy')}

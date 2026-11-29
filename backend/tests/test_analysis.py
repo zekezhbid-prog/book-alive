@@ -551,6 +551,27 @@ def test_a_card_moves_to_another_kind_and_joins_a_namesake_there(client, session
     assert client.post("/api/entities/nope/move", json={"kind": "item"}).status_code == 404
 
 
+def test_a_moved_card_keeps_its_question_mark_both_ways(client, session, project):
+    """Item 79: a card in question stays in question in the other section, a confirmed card
+    stays confirmed, and the mark comes back with it."""
+    doubtful = Entity(project_id=project.id, kind="character", name="Stranger", uncertain=True)
+    sure = Entity(project_id=project.id, kind="character", name="Lantern")
+    session.add_all([doubtful, sure])
+    session.commit()
+    client.put(f"/api/entities/{sure.id}/uncertain", json={"uncertain": False})
+
+    for kind in ("item", "character"):
+        assert client.post(f"/api/entities/{doubtful.id}/move", json={"kind": kind}).json()[
+            "uncertain"
+        ]
+        assert not client.post(f"/api/entities/{sure.id}/move", json={"kind": kind}).json()[
+            "uncertain"
+        ]
+    session.expire_all()
+    assert session.get(Entity, doubtful.id).uncertain is True
+    assert session.get(Entity, sure.id).uncertain_own is False
+
+
 def test_dialog_knows_which_chapters_are_read_and_which_changed(client, session, project):
     url = f"/api/projects/{project.id}/analysis/chapters"
     assert client.get(url, params={"kind": "character"}).json() == {"read": [], "changed": []}

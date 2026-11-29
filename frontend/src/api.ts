@@ -307,6 +307,8 @@ export interface Entity {
   kind: EntityKind
   name: string
   aliases: string[]
+  /** In question: the search was not sure it is a real card. */
+  uncertain?: boolean
   description: string
   summary: string
   /** How it looks, written by the AI; the user's own version wins when set. */

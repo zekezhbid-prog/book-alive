@@ -340,7 +340,7 @@ function SceneTexts({ scene, writing, aiReady, onChange, onEnrich }: TextsProps)
           {subs.length > 0 ? (
             <div className="stack subscenes">
               {subs.map((sub, n) => (
-                <details key={n} className={`subscene${sub.past ? ' past' : ''}`} open>
+                <details key={n} className="subscene" open>
                   <summary>
                     <span className="subscene-number">{t('scene.subscene', { n: n + 1 })}</span>
                     {sub.heading && <span className="subscene-heading"> · {sub.heading}</span>}

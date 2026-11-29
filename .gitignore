@@ -16,3 +16,6 @@ __pycache__/
 # Frontend
 node_modules/
 dist/
+
+# Design and usability reports quote the owner's book
+.ui-review/

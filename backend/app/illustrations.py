@@ -67,11 +67,41 @@ def _pictures(entity: Entity, key: str) -> list[Image]:
     return angles.for_scene(entity.images, key)[:1]
 
 
+# A plain request to look in the book again, in the languages of the interface.
+SEARCH_ASKED = re.compile(
+    r"(найд|найти|поищ|ищи|искать|пошука|шукай|знайд|search|find|look\s+(up|for))", re.IGNORECASE
+)
+
+
+def searches_book(messages: list[dict]) -> bool:
+    """Item 81: the book is searched while the picture is being found; once a prompt is
+    planned, a remark only changes it, unless it asks plainly to search the book."""
+    if not any(m["role"] == "assistant" and m.get("prompt") for m in messages):
+        return True
+    return bool(SEARCH_ASKED.search(messages[-1]["text"]))
+
+
+def _query(messages: list[dict]) -> str:
+    """What the book is searched for: the requests up to the first plan, or the new one."""
+    planned = any(m["role"] == "assistant" and m.get("prompt") for m in messages)
+    return messages[-1]["text"] if planned and searches_book(messages) else _opening(messages)
+
+
+def _opening(messages: list[dict]) -> str:
+    asked = []
+    for m in messages:
+        if m["role"] == "assistant" and m.get("prompt"):
+            break
+        if m["role"] == "user":
+            asked.append(m["text"])
+    return " ".join(asked)
+
+
 def plan(session: Session, model: TextModel, project: Project, item: Illustration) -> dict:
     """The next assistant message: a question, or a plan with the prompt and references."""
     asked = " ".join(m["text"] for m in item.messages if m["role"] == "user")
     index_project(session, project)
-    passages = search(session, project.id, item.messages[-1]["text"], limit=6)
+    passages = search(session, project.id, _query(item.messages), limit=6)
     titles = {c.id: c.title for c in project.chapters}
     found = "\n\n".join(
         f"[{p.chapter_title or titles.get(p.chapter_id, '')}]\n"

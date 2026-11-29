@@ -228,3 +228,28 @@ def test_the_last_picture_leans_on_the_one_before_and_a_removed_reference_is_not
     foreign = {"previous_id": "nope"}
     client.post(f"{url}/ask", json={"text": "вечером"})
     assert client.post(f"{url}/draw", json=foreign).status_code == 404
+
+
+def test_the_book_is_searched_at_the_start_and_later_only_when_asked(client, project, monkeypatch):
+    # Owner's notes 29.11 (81): remarks on a planned picture do not search the book again;
+    # the passages of the first request stay, and a plain request to search finds new ones.
+    plan = {"chapter": "", "cast": [], "say": "Рисую.", "prompt": "A mill at dawn."}
+
+    class Plans(Planner):
+        def invoke_json(self, operation, messages, schema):
+            return schema.model_validate(plan)
+
+    queries = []
+    monkeypatch.setattr("app.api.illustrations.TextModel", Plans)
+    monkeypatch.setattr(illustrations, "search", lambda s, p, text, **k: queries.append(text) or [])
+    monkeypatch.setattr(illustrations, "index_project", lambda *a: 0)
+    url = f"/api/illustrations/{client.post(f'/api/projects/{project.id}/illustrations').json()['id']}"
+
+    client.post(f"{url}/ask", json={"text": "мельница"})
+    client.post(f"{url}/ask", json={"text": "темнее"})
+    client.post(f"{url}/ask", json={"text": "найди в книге, где идёт дождь"})
+    assert queries == ["мельница", "мельница", "найди в книге, где идёт дождь"]
+    assert illustrations.searches_book([{"role": "user", "text": "мельница"}])
+    asked = [{"role": "user", "text": "a"}, {"role": "assistant", "text": "", "prompt": "p"}]
+    assert not illustrations.searches_book([*asked, {"role": "user", "text": "темнее"}])
+    assert illustrations.searches_book([*asked, {"role": "user", "text": "Search the book"}])
