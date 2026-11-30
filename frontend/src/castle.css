@@ -696,3 +696,28 @@ article.chapter .btn.primary.floating, .btn.primary.floating:hover {
   .bubble-head .btn.icon, .profile-head .btn.icon, .nav-episode-fold { min-width: 44px; }
   .brand { display: inline-flex; align-items: center; }
 }
+
+/* Design review 29.11, items 85, 90, 96. */
+/* 96: the book behind every page as dim as behind the sections with a side list. */
+body:has(main.page) #root::before { opacity: 0.45; }
+/* 96, 85: text pages and the usage table lie on a stone panel, like the cards. */
+.about, .usage-page .table-scroll {
+  background: var(--surface-stone-deep); border: 1px solid #050505; border-radius: var(--radius);
+  box-shadow: var(--trim), var(--drop);
+}
+.about { margin-top: 24px; margin-bottom: 48px; padding: 32px 40px 48px; }
+.usage-page .table-scroll { padding: 8px 12px; }
+/* 90: descriptions in a card stop at a comfortable line length. */
+.summary, .scene-summary, .episode-summary, .about-lead { max-width: 70ch; }
+@media (max-width: 640px) {
+  .about { padding: 20px 16px 32px; }
+  /* 85: on a phone each row is a card; the money columns stay in view. */
+  .usage-page .table thead { display: none; }
+  .usage-page .table, .usage-page .table tbody, .usage-page .table tfoot { display: block; }
+  .usage-page .table tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 4px; border-bottom: 1px solid var(--line-2); }
+  .usage-page .table td { display: flex; justify-content: space-between; gap: 8px; padding: 0; border: 0; text-align: left; }
+  .usage-page .table td[data-label]::before { content: attr(data-label); color: var(--faint); font-size: 12px; }
+  .usage-page .table td:first-child, .usage-page .table td:nth-child(2), .usage-page .table td:nth-child(3) { grid-column: 1 / -1; }
+  .usage-page .table td:nth-child(2) { font-weight: 700; }
+  .usage-page .table tfoot td { grid-column: 1 / -1; }
+}

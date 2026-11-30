@@ -114,13 +114,13 @@ export default function Usage() {
               <tbody>
                 {usage.rows.map((row, i) => (
                   <tr key={i}>
-                    <td className="muted nowrap">{when(row.created_at)}</td>
-                    <td>{operation(row.operation)}</td>
-                    <td className="muted small">{row.model}</td>
-                    <td className="num">{number(row.calls)}</td>
-                    <td className="num">{number(row.input_tokens)}</td>
-                    <td className="num">{number(row.output_tokens)}</td>
-                    <td className="num">{rubles(row.cost_rub)}</td>
+                    <td data-label={t('usage.date')} className="muted nowrap">{when(row.created_at)}</td>
+                    <td data-label={t('usage.operation')}>{operation(row.operation)}</td>
+                    <td data-label={t('usage.model')} className="muted small">{row.model}</td>
+                    <td data-label={t('usage.calls')} className="num">{number(row.calls)}</td>
+                    <td data-label={t('usage.input')} className="num">{number(row.input_tokens)}</td>
+                    <td data-label={t('usage.output')} className="num">{number(row.output_tokens)}</td>
+                    <td data-label={t('usage.cost')} className="num">{rubles(row.cost_rub)}</td>
                   </tr>
                 ))}
               </tbody>
