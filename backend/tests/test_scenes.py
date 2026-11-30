@@ -444,7 +444,7 @@ def test_the_user_picks_the_scene_references_by_hand(client, book):
         json={"paragraph_from": 2, "paragraph_to": 3, "title": "Ключ"},
     ).json()
     made = client.get(f"/api/scenes/{made['id']}").json()
-    main, look = [r["image_id"] for r in made["references"]]
+    _main, look = [r["image_id"] for r in made["references"]]
     # The look of the prologue does not cover this chapter: the scene may not use it.
     prologue = next(
         i["id"] for p in made["participants"] for i in p["images"] if i["look_label"] == "в плаще"
@@ -452,9 +452,11 @@ def test_the_user_picks_the_scene_references_by_hand(client, book):
     url = f"/api/scenes/{made['id']}/references"
     chosen = client.put(url, json={"image_ids": [look, prologue]}).json()
     assert [r["image_id"] for r in chosen["references"]] == [look]
-    # An empty choice goes back to the fixed rules.
-    back = client.put(url, json={"image_ids": []}).json()
-    assert [r["image_id"] for r in back["references"]] == [main, look]
+    # Owner's notes 30.11, item 127: every picture of a card unticked is a card without a
+    # reference: none goes to the video and the scene names it as missing.
+    none = client.put(url, json={"image_ids": []}).json()
+    assert none["references"] == []
+    assert ("Лана", "none") in {(m["name"], m["need"]) for m in none["missing"]}
 
 
 def test_a_chapter_is_split_once_and_a_card_is_made_from_the_scene_picked(
@@ -795,3 +797,54 @@ def test_an_episode_exports_a_folder_per_scene_and_its_own_references(client, se
     prompt = zipfile.ZipFile(io.BytesIO(response.content)).read("scene_01_raz/prompt.txt")
     assert prompt.decode() == "Prompt one."
     assert client.get("/api/episodes/nope/archive").status_code == 404
+
+
+def test_merging_and_deleting_cards_clean_the_scenes(client, session, book):
+    # Owner's notes 30.11, item 125: a scene never keeps a card that was merged or deleted.
+    made = client.post(
+        f"/api/chapters/{book.mill.id}/scenes",
+        json={"paragraph_from": 0, "paragraph_to": 3, "title": "Мельница"},
+    ).json()
+    miller = Entity(project_id=book.id, kind="character", name="Мельник", aliases=[])
+    session.add(miller)
+    session.flush()
+    miller_id = miller.id
+    scene = session.get(Scene, made["id"])
+    scene.entity_ids = [*scene.entity_ids, miller_id]
+    scene.subscenes = [{"from": 0, "to": 3, "entity_ids": [miller_id]}]
+    session.commit()
+    ids = {e.name: e.id for e in session.query(Entity).filter_by(project_id=book.id)}
+
+    client.post(f"/api/entities/{ids['Ростан']}/merge", json={"other_id": miller_id})
+    session.expire_all()
+    scene = session.get(Scene, made["id"])
+    assert miller_id not in scene.entity_ids
+    assert scene.entity_ids.count(ids["Ростан"]) == 1
+    assert scene.subscenes[0]["entity_ids"] == [ids["Ростан"]]
+
+    assert client.delete(f"/api/entities/{ids['Лана']}").status_code == 204
+    session.expire_all()
+    scene = session.get(Scene, made["id"])
+    assert ids["Лана"] not in scene.entity_ids
+
+
+def test_refreshing_references_follows_the_cards_without_a_model(client, session, book):
+    # Owner's notes 30.11, item 125: "Refresh" finds the scene's cards again by the names in
+    # its text, drops cards and pictures that are gone and keeps the user's own choice.
+    made = client.post(
+        f"/api/chapters/{book.mill.id}/scenes",
+        json={"paragraph_from": 2, "paragraph_to": 3, "title": "Ключ"},
+    ).json()
+    made = client.get(f"/api/scenes/{made['id']}").json()
+    _main, look = [r["image_id"] for r in made["references"]]
+    client.put(f"/api/scenes/{made['id']}/references", json={"image_ids": [look]})
+    scene = session.get(Scene, made["id"])
+    session.refresh(scene)
+    # A card that no longer exists, a mentioned one forgotten, a picture that is gone.
+    scene.entity_ids = ["gone-card"]
+    scene.reference_ids = [look, "gone-picture"]
+    session.commit()
+
+    fresh = client.post(f"/api/scenes/{made['id']}/references/refresh").json()
+    assert [p["name"] for p in fresh["participants"]] == ["Лана"]
+    assert [r["image_id"] for r in fresh["references"]] == [look]

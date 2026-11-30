@@ -451,6 +451,9 @@ class Scene(Base):
     prompt: Mapped[str] = mapped_column(Text, default="")
     # The pictures the model chose for that prompt, in order; empty until it is built.
     reference_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # The user ticked the pictures by hand (owner's notes 30.11, item 127): `reference_ids`
+    # is then the whole truth, even empty, and a card with nothing ticked lacks a reference.
+    references_chosen: Mapped[bool] = mapped_column(default=False)
     # The scene's dialogue that leads to the video prompt (owner's notes 27.11): its lines.
     chat: Mapped[list[dict]] = mapped_column(JSON, default=list)
     # The scene broken down like a screenplay (owner's notes 28.11, items 67, 68): one place,

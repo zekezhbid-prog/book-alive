@@ -625,7 +625,7 @@ export interface Scene extends SceneBrief {
   }[]
   frames: ImageInfo[]
   /** Pictures the scene would want and its cards do not have yet (no model, fixed rules). */
-  missing: { entity_id: string; name: string; kind: EntityKind; need: 'face' | 'figure' | 'base' }[]
+  missing: { entity_id: string; name: string; kind: EntityKind; need: 'face' | 'figure' | 'base' | 'none' }[]
   /** The dialogue that leads to the video prompt. */
   chat: Required<SceneLine>[]
   /** The scene block by block, like a screenplay; empty for older scenes. */
@@ -1060,6 +1060,8 @@ export const api = {
     request<Episode>('PUT', `/episodes/${id}/references`, { image_ids: imageIds }),
   chooseSceneReferences: (id: string, imageIds: string[]) =>
     request<Scene>('PUT', `/scenes/${id}/references`, { image_ids: imageIds }),
+  /** The scene's cards and pictures brought up to date, no model (owner's notes 30.11, item 125). */
+  refreshSceneReferences: (id: string) => request<Scene>('POST', `/scenes/${id}/references/refresh`),
   generateSceneFrame: (id: string, prompt: string, size: ImageSize = '1:1') =>
     request<Scene>('POST', `/scenes/${id}/frame`, { prompt, size }),
   /** Lines said in the scene's dialogue, appended to it. */

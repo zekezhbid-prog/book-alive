@@ -35,6 +35,7 @@ from app.models import (
     Entity,
     EntityFact,
 )
+from app.scenes.cards import replace_card
 
 FACT_MENTION = "mention"  # the entity takes part in the chapter; carries no detail
 CHUNK_CHARS = 30_000
@@ -954,6 +955,8 @@ def absorb(session: Session, main: Entity, other: Entity) -> list[str]:
     for image in list(other.images):
         image.entity = main
         image.is_main = False  # the card that stays keeps its own main picture
+    # Scenes that named the card that goes name the one that stays (owner's notes 30.11, 125).
+    replace_card(session, main.project_id, other.id, main.id)
     session.flush()
     session.delete(other)
     # One mention per chapter is enough after a merge.

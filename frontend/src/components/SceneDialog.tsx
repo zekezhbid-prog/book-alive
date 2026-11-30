@@ -5,7 +5,6 @@ import { ask } from '../dialogs'
 import { errorText, useI18n } from '../i18n'
 import { Composer } from './Composer'
 import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold } from './DrawDialog'
-import { zoomLink } from './Lightbox'
 import { CopyIcon, RefreshIcon, UploadIcon } from './icons'
 import { useShowPrompt } from '../showPrompt'
 import IconButton from './IconButton'
@@ -298,33 +297,26 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
         {/* The opening, not kept: what goes with the video and what is still missing. */}
         <Bubble role="assistant">
           <p>{t('scene.chat.hello')}</p>
-          {scene.references.length > 0 ? (
-            <div className="used-refs">
-              {scene.references.map((ref) => (
-                <a key={ref.image_id} title={ref.entity_name} {...zoomLink(scene.references.map((r) => r.url), ref.number - 1)}>
-                  <img src={ref.url} alt="" loading="lazy" />
-                </a>
-              ))}
-            </div>
-          ) : (
+          {/* The ticked references are in the list above, not repeated as pictures here; what
+              is missing is a row of links, kept up to date with the scene (owner's notes 30.11,
+              item 128). One link per card: several views are made inside (item 35). */}
+          {scene.references.length === 0 && !scene.missing.length && (
             <p className="small faint">{t('scene.chat.no_refs')}</p>
           )}
-          {/* One link per card, just its name: several views are made inside (item 35). */}
           {scene.missing.length > 0 && (
-            <div className="quick-replies">
+            <p className="small lacks">
+              {t('scene.chat.lacks')}{' '}
               {scene.missing
                 .filter((m, i) => scene.missing.findIndex((o) => o.entity_id === m.entity_id) === i)
-                .map((m) => (
-                  <button
-                    key={m.entity_id}
-                    className="quick-reply"
-                    title={t('scene.missing.hint')}
-                    onClick={() => onAddReference(m.entity_id)}
-                  >
-                    {m.name}
-                  </button>
+                .map((m, i) => (
+                  <span key={m.entity_id}>
+                    {i > 0 && ', '}
+                    <button className="link-button" title={t('scene.missing.hint')} onClick={() => onAddReference(m.entity_id)}>
+                      {m.name}
+                    </button>
+                  </span>
                 ))}
-            </div>
+            </p>
           )}
         </Bubble>
         {lines.map(line)}

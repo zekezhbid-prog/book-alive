@@ -21,7 +21,6 @@ import SceneExport from '../components/SceneExport'
 import { SceneDialog } from '../components/SceneDialog'
 import { marked } from '../marked'
 import { useCardClose } from '../spots'
-import { zoomLink } from '../components/Lightbox'
 import { AutoTextarea } from '../components/AutoTextarea'
 import { MicButton } from '../components/MicButton'
 import ProjectHeader from '../components/ProjectHeader'
@@ -633,6 +632,18 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
       setError(errorText(t, e))
     }
   }
+  // "Refresh" of the references (owner's notes 30.11, item 125).
+  const [refreshing, setRefreshing] = useState(false)
+  const refreshRefs = async () => {
+    setRefreshing(true)
+    setError('')
+    try {
+      onChange(await api.refreshSceneReferences(scene.id))
+    } catch (e) {
+      setError(errorText(t, e))
+    }
+    setRefreshing(false)
+  }
   const section = (kind: EntityKind) => sectionOf(kind)
   // A place's own view (owner's notes 26.11) has no caption here, only a character's.
   const describe = (main: boolean, angle: string, look: string) =>
@@ -705,7 +716,12 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
         open={fold.refs}
         ready={!scene.participants.length || !scene.missing.length}
         onToggle={() => setFold((now) => ({ ...now, refs: !now.refs }))}
-      />
+      >
+        {/* Two arrows: the scene's cards and pictures found again, no model (item 125). */}
+        <IconButton label={t('scene.refs.refresh')} small disabled={refreshing} onClick={() => void refreshRefs()}>
+          <RefreshIcon />
+        </IconButton>
+      </FoldHead>
       <div className="stack" hidden={!fold.refs}>
       {/* The episode's pictures come with the scene by themselves (item 72). */}
       {scene.episode_references.length > 0 && (
@@ -760,6 +776,7 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
             ]}
             empty={t('scene.ref.missing')}
             addTitle={t('scene.ref.add')}
+            editTitle={t('scene.ref.edit')}
             onAdd={() => addFor(who)}
             onToggle={toggleRef}
             onEdit={(imageId) => void addFor(who, imageId)}
@@ -852,37 +869,46 @@ interface SlotProps {
   pictures: SlotPicture[]
   empty: string
   addTitle: string
+  editTitle: string
   onAdd: () => void
   onToggle?: (imageId: string) => void
-  /** "Change" on a picture that goes to the video (item 49). */
-  onEdit?: (imageId: string) => void
+  /** The card's references window, on the picture shown when it has an id. */
+  onEdit: (imageId?: string) => void
 }
 
-/** One frame among the references: its pictures one at a time, and a "+" to add another. */
-function RefSlot({ title, pictures, empty, addTitle, onAdd, onToggle, onEdit }: SlotProps) {
+/** One frame among the references (owner's notes 30.11, items 126, 127): its pictures one at
+ *  a time; a tick in the picture's corner takes the shown picture into the video or leaves it
+ *  out; beside the name "N of M" ticked and a pencil to the card, or a "+" when the card has
+ *  no picture or none is ticked. The places of the tick, the count and the icon are kept, so
+ *  nothing moves when a tick changes. */
+function RefSlot({ title, pictures, empty, addTitle, editTitle, onAdd, onToggle, onEdit }: SlotProps) {
   const { t } = useI18n()
   const [index, setIndex] = useState(0)
   const at = Math.min(index, pictures.length - 1)
   const shown = pictures[at]
   const step = (by: number) => setIndex((at + by + pictures.length) % pictures.length)
+  const usable = pictures.filter((p) => p.id)
+  const ticked = usable.filter((p) => p.inVideo).length
+  const lacking = !pictures.length || (usable.length > 0 && ticked === 0)
   return (
     <figure className={shown ? '' : 'empty'}>
       <div className="ref-pic">
         {shown ? (
-          <a {...zoomLink(pictures.map((p) => p.url), at)}>
+          <button className="ref-open" title={editTitle} aria-label={editTitle} onClick={() => onEdit(shown.id)}>
             <img src={shown.url} alt="" loading="lazy" />
-          </a>
+          </button>
         ) : (
           <div className="ref-blank" />
         )}
-        {/* "Change" in the picture's corner: the caption below stays wide enough for the name. */}
-        {onEdit && shown?.id && shown.inVideo && (
-          <IconButton
-            label={t('scene.change')} small className="ref-edit"
-            onClick={() => onEdit(shown.id!)}
-          >
-            <PencilIcon />
-          </IconButton>
+        {onToggle && shown?.id && (
+          <label className="ref-check" title={t(shown.inVideo ? 'scene.ref.drop' : 'scene.ref.take')}>
+            <input
+              type="checkbox"
+              checked={!!shown.inVideo}
+              aria-label={t(shown.inVideo ? 'scene.ref.drop' : 'scene.ref.take')}
+              onChange={() => onToggle(shown.id!)}
+            />
+          </label>
         )}
         {pictures.length > 1 && (
           <>
@@ -901,20 +927,19 @@ function RefSlot({ title, pictures, empty, addTitle, onAdd, onToggle, onEdit }: 
       <figcaption>
         <div className="row">
           <span className="grow">
-            {shown?.number !== undefined && <b>{shown.number} </b>}
+            <b className="ref-number">{shown?.number ?? ''}</b>
             {title}
           </span>
-          {onToggle && shown?.id && (
-            <IconButton
-              label={t(shown.inVideo ? 'scene.ref.drop' : 'scene.ref.take')} small on={shown.inVideo}
-              onClick={() => onToggle(shown.id!)}
-            >
-              {shown.inVideo ? '✕' : <CheckIcon />}
+          <span className="ref-tally">{usable.length > 0 && t('scene.ref.count', { n: ticked, m: usable.length })}</span>
+          {lacking ? (
+            <IconButton label={addTitle} small onClick={onAdd}>
+              <PlusIcon />
+            </IconButton>
+          ) : (
+            <IconButton label={editTitle} small onClick={() => onEdit(shown?.id)}>
+              <PencilIcon />
             </IconButton>
           )}
-          <IconButton label={addTitle} small onClick={onAdd}>
-            <PlusIcon />
-          </IconButton>
         </div>
         <div className="faint small">{shown ? shown.note : empty}</div>
       </figcaption>

@@ -716,7 +716,8 @@ def references(
     or, before that (or when they are gone or out of style), a choice by fixed rules."""
     by_id = {r.image.id: r for r in candidates(session, project, scene, chapter)}
     chosen = [by_id[i] for i in scene.reference_ids if i in by_id]
-    if not chosen:
+    # Ticked by hand, the choice holds even when it is empty (owner's notes 30.11, item 127).
+    if not chosen and not scene.references_chosen:
         chosen = [
             Reference(0, image, entity, role)
             for entity in _cast(session, scene)
@@ -731,7 +732,16 @@ def missing_references(session: Session, project: Project, scene: Scene) -> list
     picture of a place or object. Only pictures in the project's current style count."""
     key = style_key(project)
     missing = []
+    chosen = set(scene.reference_ids)
     for entity in _cast(session, scene):
+        # Owner's notes 30.11, item 127: a card whose pictures were all unticked by hand has
+        # no reference in the video; the user is asked to tick or add one.
+        usable = [i for i in entity.images if i.style_key == key]
+        if scene.references_chosen and usable and not chosen & {i.id for i in usable}:
+            missing.append(
+                {"entity_id": entity.id, "name": entity.name, "kind": entity.kind, "need": "none"}
+            )
+            continue
         taken = {i.angle for i in angles.mains(entity.images, key)}
         has_main = bool(angles.mains(entity.images, key))
         if entity.kind == KIND_CHARACTER:
@@ -760,6 +770,25 @@ def choose_references(
     in the given order. Only pictures the scene may use count."""
     allowed = {r.image.id for r in candidates(session, project, scene, chapter)}
     scene.reference_ids = [i for i in dict.fromkeys(image_ids) if i in allowed]
+    scene.references_chosen = True
+
+
+def refresh_references(session: Session, project: Project, scene: Scene, chapter: Chapter) -> None:
+    """ "Refresh" beside the scene's references (owner's notes 30.11, item 125), no model:
+    the scene's cards found again by the names in its text, cards that are gone dropped
+    (merged ones are already replaced, see `cards`), pictures that are gone or out of style
+    dropped from the choice. The pictures the user ticked by hand stay."""
+    alive = set(session.scalars(select(Entity.id).where(Entity.project_id == project.id)).all())
+    text = scene_text(scene, chapter)
+    found = entities_in(session, project.id, text, [])
+    scene.entity_ids = list(dict.fromkeys([*(i for i in scene.entity_ids if i in alive), *found]))
+    if scene.subscenes:
+        scene.subscenes = [
+            {**sub, "entity_ids": [i for i in sub.get("entity_ids") or [] if i in alive]}
+            for sub in scene.subscenes
+        ]
+    allowed = {r.image.id for r in candidates(session, project, scene, chapter)}
+    scene.reference_ids = [i for i in scene.reference_ids if i in allowed]
 
 
 # ---------- prompt ----------

@@ -87,7 +87,7 @@ class Missing(BaseModel):
     entity_id: str
     name: str
     kind: str
-    # face | figure for a character, base for a place or object
+    # face | figure for a character, base for a place or object; none: every picture unticked
     need: str
 
 
@@ -774,11 +774,23 @@ def generate_frame(
 @router.put("/scenes/{scene_id}/references")
 def choose_references(scene_id: str, body: ReferencesRequest, session: SessionDep) -> SceneOut:
     """The user picks the pictures that go with the scene by hand (owner's notes 26.11).
-    An empty list goes back to the choice by fixed rules."""
+    An empty list means none (owner's notes 30.11, item 127)."""
     scene, chapter, project = _scene(session, scene_id)
     if chapter is None:
         raise HTTPException(409, "chapter_not_found")
     service.choose_references(session, project, scene, chapter, body.image_ids)
+    session.commit()
+    return _full(session, scene, chapter, project)
+
+
+@router.post("/scenes/{scene_id}/references/refresh")
+def refresh_references(scene_id: str, session: SessionDep) -> SceneOut:
+    """The scene's cards and pictures brought up to date, no model (owner's notes 30.11,
+    item 125)."""
+    scene, chapter, project = _scene(session, scene_id)
+    if chapter is None:
+        raise HTTPException(409, "chapter_not_found")
+    service.refresh_references(session, project, scene, chapter)
     session.commit()
     return _full(session, scene, chapter, project)
 
