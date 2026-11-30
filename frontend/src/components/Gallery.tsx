@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, IMAGE_SIZES, type ChapterBrief, type EntityKind, type ImageInfo, type ImageSize } from '../api'
 import { errorText, useI18n } from '../i18n'
 import { PencilIcon, SparklesIcon, TrashIcon, UploadIcon } from './icons'
-import { ask } from '../dialogs'
+import { askDelete } from '../dialogs'
 import { MicButton } from './MicButton'
 import { zoomLink } from './Lightbox'
 import { AutoTextarea } from './AutoTextarea'
@@ -55,7 +55,7 @@ export default function Gallery({ projectId, entityId, kind, name, hasStyle, onC
     if (picker.current) picker.current.value = ''
   }
   const remove = async (image: ImageInfo) => {
-    if (await ask(t('gallery.delete.confirm'))) api.deleteImage(image.id).then(changed, fail)
+    if (await askDelete(t('gallery.delete.confirm'))) api.deleteImage(image.id).then(changed, fail)
   }
   // The references window: every base view and picture in context, drawn or put in there.
   const [dialog, setDialog] = useState(false)

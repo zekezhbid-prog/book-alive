@@ -8,7 +8,7 @@ import ReviewPanel from '../components/ReviewPanel'
 import ProjectNav from '../components/ProjectNav'
 import { CloseIcon, ImageIcon, PenIcon } from '../components/icons'
 import VersionsPanel from '../components/VersionsPanel'
-import { ask } from '../dialogs'
+import { askDelete } from '../dialogs'
 import { errorText, useI18n } from '../i18n'
 import { savesSettled } from '../saveQueue'
 import { saveView, useSide, useView, type View } from '../view'
@@ -123,7 +123,7 @@ export default function Book() {
   }
   const deleteChapter = async (id: string) => {
     const name = project.chapters.find((c) => c.id === id)?.title || t('book.untitled')
-    if (!(await ask(t('chapter.delete.confirm', { title: name })))) return
+    if (!(await askDelete(t('chapter.delete.confirm', { title: name })))) return
     try {
       if (id === activeId) await editor.current?.discard()
       else await editor.current?.flush()

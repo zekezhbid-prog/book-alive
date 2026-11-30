@@ -2,7 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type Mode, type ProjectBrief } from '../api'
 import { errorText, useI18n } from '../i18n'
-import { ask } from '../dialogs'
+import { askDelete } from '../dialogs'
+import Modal, { ModalActions } from '../components/Modal'
 
 export default function Projects() {
   const { t } = useI18n()
@@ -22,7 +23,7 @@ export default function Projects() {
   }, [])
 
   const remove = async (project: ProjectBrief) => {
-    if (!(await ask(t('projects.delete.confirm', { title: project.title })))) return
+    if (!(await askDelete(t('projects.delete.confirm', { title: project.title })))) return
     await api.deleteProject(project.id)
     load()
   }
@@ -98,58 +99,60 @@ function NewProject({ initialMode, onClose }: { initialMode: Mode; onClose: () =
   }
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="dialog stack" onSubmit={submit}>
-        <h2>{t('new.title')}</h2>
-        <div className="mode-choice">
-          {(['reader', 'writer'] as const).map((option) => (
-            <label key={option} className={`mode-option ${mode === option ? 'active' : ''}`}>
-              <input
-                type="radio"
-                name="mode"
-                checked={mode === option}
-                onChange={() => setMode(option)}
-              />
-              <b>{t(`mode.${option}`)}</b>
-              <span className="muted small">{t(`mode.${option}.hint`)}</span>
-            </label>
-          ))}
-        </div>
-        <label className="field">
-          {t('new.file')}
+    <Modal title={t('new.title')} onClose={onClose} onSubmit={submit} closable={!busy}>
+      <div className="mode-choice">
+        {(['reader', 'writer'] as const).map((option) => (
+          <label key={option} className={`mode-option ${mode === option ? 'active' : ''}`}>
+            <input
+              type="radio"
+              name="mode"
+              checked={mode === option}
+              onChange={() => setMode(option)}
+            />
+            <b>{t(`mode.${option}`)}</b>
+            <span className="muted small">{t(`mode.${option}.hint`)}</span>
+          </label>
+        ))}
+      </div>
+      <label className="field">
+        {t('new.file')}
+        <span className="file-pick">
           <input
             type="file"
-            className="input"
+            className="file-pick-input"
             accept=".txt,.md,.epub,.fb2,.docx,.pdf"
             required={mode === 'reader'}
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
-          <span className="faint">
-            {t('new.file.formats')}
-            {mode === 'writer' && `. ${t('new.file.optional')}`}
+          <span className="btn file-pick-button" aria-hidden>
+            {t('new.file.choose')}
           </span>
-        </label>
-        <label className="field">
-          {t('new.name')}
-          <input
-            className="input"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            required={mode === 'writer' && !file}
-          />
-          {file && <span className="faint">{t('new.name.hint')}</span>}
-        </label>
-        {error && <p className="error">{error}</p>}
-        <div className="row">
-          <span className="spacer" />
-          <button type="button" className="btn" onClick={onClose}>
-            {t('app.cancel')}
-          </button>
+          <span className="muted small file-pick-name">{file?.name || t('new.file.none')}</span>
+        </span>
+        <span className="faint">
+          {t('new.file.formats')}
+          {mode === 'writer' && `. ${t('new.file.optional')}`}
+        </span>
+      </label>
+      <label className="field">
+        {t('new.name')}
+        <input
+          className="input"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          required={mode === 'writer' && !file}
+        />
+        {file && <span className="faint">{t('new.name.hint')}</span>}
+      </label>
+      {error && <p className="error">{error}</p>}
+      <ModalActions
+        onCancel={onClose}
+        main={
           <button className="btn primary" disabled={busy}>
             {busy ? t('new.creating') : t('new.create')}
           </button>
-        </div>
-      </form>
-    </div>
+        }
+      />
+    </Modal>
   )
 }

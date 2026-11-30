@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { setDialogHost, type DialogRequest } from '../dialogs'
 import { useI18n } from '../i18n'
+import Modal, { ModalActions } from './Modal'
 
 /** Shows the questions asked through `ask` and `askText`, one at a time. */
 export default function DialogHost() {
@@ -39,28 +40,20 @@ function Ask({ request, onClose }: { request: DialogRequest; onClose: (answer: s
     onClose(request.text === null ? true : value)
   }
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose(null)}>
-      <form
-        className="dialog stack ask"
-        role="dialog"
-        aria-modal="true"
-        onSubmit={submit}
-        onKeyDown={(e) => e.key === 'Escape' && onClose(null)}
-      >
-        <p className="ask-message">{request.message}</p>
-        {request.text !== null && (
-          <input ref={input} className="input" value={value} onChange={(e) => setValue(e.target.value)} />
-        )}
-        <div className="row">
-          <span className="spacer" />
-          <button type="button" className="btn" onClick={() => onClose(null)}>
-            {request.no || t('app.cancel')}
+    <Modal className="ask" onClose={() => onClose(null)} onSubmit={submit}>
+      <p className="ask-message">{request.message}</p>
+      {request.text !== null && (
+        <input ref={input} className="input" value={value} onChange={(e) => setValue(e.target.value)} />
+      )}
+      <ModalActions
+        onCancel={() => onClose(null)}
+        cancelLabel={request.no}
+        main={
+          <button ref={ok} className={`btn ${request.danger ? 'danger-solid' : 'primary'}`}>
+            {request.yes || t(request.danger ? 'app.delete' : 'app.ok')}
           </button>
-          <button ref={ok} className="btn primary">
-            {request.yes || t('app.ok')}
-          </button>
-        </div>
-      </form>
-    </div>
+        }
+      />
+    </Modal>
   )
 }

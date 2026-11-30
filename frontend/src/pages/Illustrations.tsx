@@ -21,7 +21,7 @@ import CardGrid from '../components/CardGrid'
 import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold, type RefItem } from '../components/DrawDialog'
 import { HelpButton } from '../components/HelpButton'
 import { errorText, useI18n } from '../i18n'
-import { ask } from '../dialogs'
+import { ask, askDelete } from '../dialogs'
 
 /**
  * The "Pictures" section: illustrations of the book as a board of cards. A card is added by
@@ -240,7 +240,7 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
     setName(null)
   }
   const remove = async () => {
-    if (!(await ask(t('images.delete.confirm')))) return
+    if (!(await askDelete(t('images.delete.confirm')))) return
     try {
       await api.deleteIllustration(id)
       onDeleted()

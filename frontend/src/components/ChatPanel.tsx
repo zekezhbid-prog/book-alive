@@ -11,7 +11,7 @@ import {
   type Citation,
 } from '../api'
 import { errorText, useI18n } from '../i18n'
-import { ask } from '../dialogs'
+import { askDelete } from '../dialogs'
 import AiNotice, { useTextModelReady } from './AiNotice'
 import { Composer } from './Composer'
 import { BoldPlusIcon, CloseIcon, GearIcon, SaveIcon, TrashIcon } from './icons'
@@ -207,7 +207,7 @@ export default function ChatPanel({ projectId, chapters, chapterId, canSuggest, 
     }
   }
   const remove = async () => {
-    if (!thread || !(await ask(t('chat.delete.confirm', { title: label(thread) })))) return
+    if (!thread || !(await askDelete(t('chat.delete.confirm', { title: label(thread) })))) return
     try {
       await api.deleteChat(projectId, thread.id)
       const list = await reloadThreads()

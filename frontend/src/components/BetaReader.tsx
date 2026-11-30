@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, type BetaReview, type Project } from '../api'
-import { ask } from '../dialogs'
+import { askDelete } from '../dialogs'
 import { errorText, useI18n, type MessageKey } from '../i18n'
 import CheckWindow, { CheckProgress, useWhen } from './CheckWindow'
 import { AiMark, TrashIcon } from './icons'
@@ -110,7 +110,7 @@ export default function BetaReader({ project, chapterId, busy, onBusy }: Props) 
     onBusy(false)
   }
   const remove = async (review: BetaReview) => {
-    if (!(await ask(t('beta.delete.confirm')))) return
+    if (!(await askDelete(t('beta.delete.confirm')))) return
     try {
       await api.deleteBetaReview(project.id, review.id)
       setReviews((list) => list.filter((r) => r.id !== review.id))

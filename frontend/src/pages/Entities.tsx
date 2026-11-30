@@ -33,7 +33,7 @@ import {
 } from '../components/icons'
 import { errorText, useI18n, type MessageKey, type Translate } from '../i18n'
 import { useView } from '../view'
-import { ask } from '../dialogs'
+import { ask, askDelete } from '../dialogs'
 import SelectAll from '../components/SelectAll'
 
 const POLL_MS = 2000
@@ -173,7 +173,7 @@ export default function Entities({ kind }: { kind: EntityKind }) {
   }
   const deletePicked = async () => {
     const ids = [...picked].filter((id) => list?.some((e) => e.id === id))
-    if (!ids.length || !(await ask(t('entities.delete.many.confirm', { n: ids.length })))) return
+    if (!ids.length || !(await askDelete(t('entities.delete.many.confirm', { n: ids.length })))) return
     Promise.all(ids.map((id) => api.deleteEntity(id))).then(
       () => setPicked(new Set()),
       fail,
@@ -333,7 +333,7 @@ export default function Entities({ kind }: { kind: EntityKind }) {
                   setUncertain(entity.id, uncertain)
                 }}
                 onDelete={async () => {
-                  if (!(await ask(t('entities.delete.confirm', { name: entity.name })))) return
+                  if (!(await askDelete(t('entities.delete.confirm', { name: entity.name })))) return
                   api.deleteEntity(entity.id).then(() => {
                     loadList()
                     navigate(`/projects/${projectId}/${section}`)
@@ -479,7 +479,7 @@ function Card({ onClose, onDelete, onRebuild, onUncertain, entity, projectId, on
             <DownloadIcon />
           </a>
           <button
-            className="btn ghost icon"
+            className="btn ghost icon danger bin"
             title={t('entities.delete')}
             aria-label={t('entities.delete')}
             onClick={onDelete}

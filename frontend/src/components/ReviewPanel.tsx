@@ -10,7 +10,7 @@ import {
   type ReviewRun,
   type ReviewRunBrief,
 } from '../api'
-import { ask } from '../dialogs'
+import { askDelete } from '../dialogs'
 import { errorText, useI18n, type MessageKey } from '../i18n'
 import { savesSettled } from '../saveQueue'
 import BetaReader from './BetaReader'
@@ -360,7 +360,7 @@ function CheckSetup({ project, kind, offer, initial, onStart, onOpen }: SetupPro
     }
   }
   const remove = async (brief: ReviewRunBrief) => {
-    if (!(await ask(t('review.delete.confirm')))) return
+    if (!(await askDelete(t('review.delete.confirm')))) return
     try {
       await api.deleteReviewRun(project.id, brief.id)
       setKept((list) => list.filter((r) => r.id !== brief.id))

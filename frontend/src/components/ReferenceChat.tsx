@@ -10,7 +10,7 @@ import {
   type RefLineIn,
   type Variant,
 } from '../api'
-import { ask } from '../dialogs'
+import { askDelete } from '../dialogs'
 import { errorText, useI18n, type MessageKey } from '../i18n'
 import { useShowPrompt } from '../showPrompt'
 import { useTwoLang } from '../twoLang'
@@ -513,7 +513,7 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
   }
 
   const removeView = async (image: ImageInfo) => {
-    if (busy || !(await ask(t('gallery.delete.confirm')))) return
+    if (busy || !(await askDelete(t('gallery.delete.confirm')))) return
     setError('')
     try {
       await api.deleteImage(image.id)

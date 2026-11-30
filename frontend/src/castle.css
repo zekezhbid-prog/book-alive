@@ -721,3 +721,38 @@ body:has(main.page) #root::before { opacity: 0.45; }
   .usage-page .table td:nth-child(2) { font-weight: 700; }
   .usage-page .table tfoot td { grid-column: 1 / -1; }
 }
+
+/* Design review 29.11, items 92 to 95. */
+/* 93: the one window of forms and questions. */
+.modal-head { align-items: center; gap: 8px; }
+.modal-head h2 { margin: 0; }
+.modal-close { color: var(--muted); }
+.modal-actions { flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.btn.danger-solid { background: #6e2418; border: 1px solid #a8412e; color: #fde8e2; box-shadow: var(--bevel); }
+.btn.danger-solid:hover:not(:disabled), .btn.danger-solid:focus-visible { background: #8a2d1e; border-color: var(--err); }
+/* 94: a bin is drawn like the icons beside it, a step apart, red under the mouse; "Delete"
+   of a project or a connection is grey text that turns red the same way. */
+.btn.icon.bin { margin-left: 12px; }
+.btn.danger { color: var(--muted); }
+.btn.danger:hover:not(:disabled), .btn.danger:focus-visible { color: var(--err); border-color: transparent; filter: none; }
+/* 95: pop-up panels have one frame and shadow, like the cards; the menu's e-mail in the
+   page's font, its items larger. */
+.book-search-results, .account-menu, .chat-settings, .add-sample-menu {
+  background: var(--surface-stone-deep); border: 1px solid #050505; border-radius: var(--radius);
+  box-shadow: var(--trim), var(--drop);
+}
+.account-menu .account-email { font-family: var(--sans); font-size: 13px; }
+.account-menu a, .account-menu button { font-size: 15px; min-height: 40px; }
+/* 92: the browser's own controls in the page's style. */
+input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
+select.input, select.lang-select, select.composer-size, select {
+  -webkit-appearance: none; appearance: none; padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--accent) 50%), linear-gradient(135deg, var(--accent) 50%, transparent 50%);
+  background-position: right 14px center, right 9px center; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
+}
+select option { background: #15130f; color: var(--text); }
+/* A file is chosen with our own button, in the interface's language. */
+.file-pick { position: relative; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.file-pick-input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.file-pick:hover .file-pick-button { border-color: var(--accent); color: var(--accent); }
+.file-pick-input:focus-visible + .file-pick-button { outline: 2px solid var(--accent); outline-offset: 2px; }

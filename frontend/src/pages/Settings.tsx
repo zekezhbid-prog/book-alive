@@ -7,8 +7,9 @@ import {
   type ModelSettings,
 } from "../api";
 import { errorText, LANGS, useI18n, type Lang, type MessageKey } from "../i18n";
-import { ask } from "../dialogs";
+import { askDelete } from "../dialogs";
 import PageClose from "../components/PageClose";
+import Modal, { ModalActions } from "../components/Modal";
 import { setShowPrompt } from "../showPrompt";
 import { StyleSettings } from "./Style";
 
@@ -70,7 +71,11 @@ export default function Settings() {
     api.saveSettings(next).catch(fail);
   };
   const remove = async (connection: Connection) => {
-    if (!(await ask(t("settings.delete.confirm", { name: connection.name }))))
+    if (
+      !(await askDelete(
+        t("settings.delete.confirm", { name: connection.name }),
+      ))
+    )
       return;
     await api.deleteConnection(connection.id).catch(fail);
     loadConnections();
@@ -574,51 +579,42 @@ function PasswordDialog({ onClose }: { onClose: () => void }) {
     );
   };
   return (
-    <div
-      className="overlay"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    <Modal
+      title={t("settings.password.title")}
+      onClose={onClose}
+      onSubmit={submit}
     >
-      <form className="dialog stack" onSubmit={submit}>
-        <div className="row">
-          <h2 className="grow">{t("settings.password.title")}</h2>
-          <button
-            type="button"
-            className="btn ghost"
-            aria-label={t("settings.close")}
-            onClick={onClose}
-          >
-            ✕
-          </button>
-        </div>
-        <label className="field">
-          {t("settings.password.current")}
-          <input
-            className="input"
-            type="password"
-            autoComplete="current-password"
-            value={current}
-            onChange={(e) => setCurrent(e.target.value)}
-          />
-        </label>
-        <label className="field">
-          {t("settings.password.new")}
-          <input
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            value={next}
-            onChange={(e) => setNext(e.target.value)}
-          />
-          <span className="faint">{t("auth.password.hint")}</span>
-        </label>
-        {error && <p className="error">{error}</p>}
-        {message && <p className="notice">{message}</p>}
-        <div className="row">
+      <label className="field">
+        {t("settings.password.current")}
+        <input
+          className="input"
+          type="password"
+          autoComplete="current-password"
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+        />
+      </label>
+      <label className="field">
+        {t("settings.password.new")}
+        <input
+          className="input"
+          type="password"
+          autoComplete="new-password"
+          value={next}
+          onChange={(e) => setNext(e.target.value)}
+        />
+        <span className="faint">{t("auth.password.hint")}</span>
+      </label>
+      {error && <p className="error">{error}</p>}
+      {message && <p className="notice">{message}</p>}
+      <ModalActions
+        onCancel={onClose}
+        main={
           <button className="btn primary" disabled={!current || !next}>
             {t("settings.password.submit")}
           </button>
-        </div>
-      </form>
-    </div>
+        }
+      />
+    </Modal>
   );
 }

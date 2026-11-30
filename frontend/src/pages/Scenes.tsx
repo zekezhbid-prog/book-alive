@@ -28,7 +28,7 @@ import ProjectNav from '../components/ProjectNav'
 import DescriptionEditor from '../components/DescriptionEditor'
 import { errorText, useI18n, type Translate } from '../i18n'
 import { saveView, useView } from '../view'
-import { ask } from '../dialogs'
+import { ask, askDelete } from '../dialogs'
 import { ProposalList } from '../components/SceneProposals'
 import AiNotice, { useTextModelReady } from '../components/AiNotice'
 import { CheckIcon, DownloadIcon, GoldSparklesSymbol, OutlinePlusSymbol, PencilIcon, PlusIcon, RefreshIcon, SparklesIcon, TrashIcon, UploadIcon } from '../components/icons'
@@ -75,7 +75,7 @@ export default function Scenes() {
     navigate(`/projects/${projectId}/chapters/${lastChapter(projectId, project.chapters)}`)
   }
   const remove = async () => {
-    if (!scene || !(await ask(t('scene.delete.confirm')))) return
+    if (!scene || !(await askDelete(t('scene.delete.confirm')))) return
     await api.deleteScene(scene.id).then(loadList, fail)
     navigate(`/projects/${projectId}/scenes`)
   }
@@ -651,7 +651,7 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
           <UploadIcon />
         </button>
         <button
-          className="btn ghost small icon gold"
+          className="btn ghost small icon danger bin"
           title={t('scene.delete')}
           aria-label={t('scene.delete')}
           onClick={onDelete}

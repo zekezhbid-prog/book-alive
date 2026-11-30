@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { api, type EntityBrief, type EntityKind } from '../api'
 import { errorText, useI18n } from '../i18n'
 import { UploadIcon } from './icons'
+import Modal, { ModalActions } from './Modal'
 
 interface Props {
   projectId: string
@@ -65,61 +66,58 @@ export function AddCardDialog({ projectId, kind, onClose, onCreated }: Props) {
   }
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="dialog stack" onSubmit={submit}>
-        <h2>{t(`add.title.${kind}`)}</h2>
-        <label className="field">
-          {t('entities.add.prompt')}
-          <input
-            className="input"
-            autoFocus
-            required
-            maxLength={200}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        <label className="field">
-          {t('add.description')}
-          <textarea
-            className="input prompt"
-            rows={6}
-            maxLength={6000}
-            placeholder={t(`description.${kind}.placeholder`)}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </label>
-        {error && <p className="error">{error}</p>}
-        <div className="row">
-          <input
-            ref={fileInput}
-            type="file"
-            accept=".zip,application/zip"
-            hidden
-            onChange={(e) => {
-              load(e.target.files?.[0])
-              e.target.value = ''
-            }}
-          />
-          <button
-            type="button"
-            className="btn"
-            title={t('add.fromFile.hint')}
-            disabled={busy}
-            onClick={() => fileInput.current?.click()}
-          >
-            <UploadIcon /> {t('add.fromFile')}
-          </button>
-          <span className="spacer" />
-          <button type="button" className="btn" onClick={onClose}>
-            {t('app.cancel')}
-          </button>
+    <Modal title={t(`add.title.${kind}`)} onClose={onClose} onSubmit={submit} closable={!busy}>
+      <label className="field">
+        {t('entities.add.prompt')}
+        <input
+          className="input"
+          autoFocus
+          required
+          maxLength={200}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
+      <label className="field">
+        {t('add.description')}
+        <textarea
+          className="input prompt"
+          rows={6}
+          maxLength={6000}
+          placeholder={t(`description.${kind}.placeholder`)}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+      </label>
+      {error && <p className="error">{error}</p>}
+      <ModalActions
+        onCancel={onClose}
+        main={
           <button type="submit" className="btn primary" disabled={!name.trim() || busy}>
             {t('add.create')}
           </button>
-        </div>
-      </form>
-    </div>
+        }
+      >
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".zip,application/zip"
+          hidden
+          onChange={(e) => {
+            load(e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
+        <button
+          type="button"
+          className="btn"
+          title={t('add.fromFile.hint')}
+          disabled={busy}
+          onClick={() => fileInput.current?.click()}
+        >
+          <UploadIcon /> {t('add.fromFile')}
+        </button>
+      </ModalActions>
+    </Modal>
   )
 }

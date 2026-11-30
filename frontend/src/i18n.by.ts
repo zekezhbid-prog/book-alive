@@ -698,6 +698,8 @@ export const by: Record<string, string> = {
   'scene.look': 'аблічча',
   'scene.prompt': 'Промпт для відэа',
   'scene.number': 'Сцэна {n}',
+  'new.file.choose': 'Выбраць файл',
+  'new.file.none': 'Файл не выбраны',
   'nav.list.show': 'Паказаць спіс',
   'nav.list.hide': 'Схаваць спіс',
   'scene.merge': 'Аб’яднаць',
