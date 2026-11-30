@@ -529,7 +529,7 @@ function Answer({ projectId, message }: { projectId: string; message: ChatMessag
             <li key={citation.n} value={citation.n}>
               <Link to={href(citation)}>
                 <b>{citation.chapter_title || t('book.untitled')}</b>
-                {citation.quote && <span className="quote-inline"> «{citation.quote}»</span>}
+                {citation.quote && <span className="quote-inline book-quote"> «{citation.quote}»</span>}
               </Link>
             </li>
           ))}

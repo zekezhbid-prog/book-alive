@@ -78,7 +78,7 @@ export default function BookSearch({ projectId }: { projectId: string }) {
                 {hits.map((hit, i) => (
                   <button key={i} className="hit" onClick={() => go(hit)}>
                     <span className="faint small">{hit.chapter_title || t('book.untitled')}</span>
-                    <span>…{markMatches(hit.snippet, query, (text) => [text])}…</span>
+                    <span className="book-quote">…{markMatches(hit.snippet, query, (text) => [text])}…</span>
                   </button>
                 ))}
               </nav>

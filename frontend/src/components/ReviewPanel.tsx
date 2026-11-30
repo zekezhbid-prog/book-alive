@@ -293,7 +293,7 @@ function RunResult({ project, run, onRun, onAgain, onLeave, onChanged }: ResultP
                   }}
                 >
                   <span className="small">{place.chapter_title}</span>
-                  <span className="faint small">«{place.quote}»</span>
+                  <span className="faint small book-quote">«{place.quote}»</span>
                 </button>
               ))}
             </div>

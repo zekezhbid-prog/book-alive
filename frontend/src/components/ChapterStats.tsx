@@ -342,7 +342,7 @@ function Detail({ chapter, onOpen, num }: { chapter: ChapterNumbers; onOpen: (pa
           {chapter.longest.map((s, i) => (
             <button key={i} className="hit" title={t('review.open')} onClick={() => onOpen(s.paragraph)}>
               <span className="faint small">{t('stats.detail.words', { n: s.words })}</span>
-              <span className="small">«{s.quote}»</span>
+              <span className="small book-quote">«{s.quote}»</span>
             </button>
           ))}
         </>
