@@ -589,6 +589,41 @@ def choose_episode_references(
     episode.reference_ids = [i for i in dict.fromkeys(image_ids) if i in allowed]
 
 
+class BadMerge(ValueError):
+    """Fewer than two scenes, a scene of another episode, or scenes not side by side."""
+
+
+def merge_scenes(session: Session, episode: Episode, scene_ids: list[str]) -> Scene:
+    """Neighbouring scenes of an episode made one (owner's notes 29.11, item 83), no model:
+    their texts joined in order, their references put together; the dialogue, the prompt and
+    the title stay the first one's, the others' first frames move to it."""
+    wanted = set(scene_ids)
+    picked = [s for s in episode.scenes if s.id in wanted]
+    if len(picked) < 2 or len(picked) != len(wanted):
+        raise BadMerge("bad_merge")
+    positions = [s.position for s in picked]
+    if positions != list(range(positions[0], positions[0] + len(picked))):
+        raise BadMerge("scenes_not_side_by_side")
+    first, rest = picked[0], picked[1:]
+    first.paragraph_from = min(s.paragraph_from for s in picked)
+    first.paragraph_to = max(s.paragraph_to for s in picked)
+    first.summary = "\n\n".join(s.summary.strip() for s in picked if s.summary.strip())
+    first.subscenes = [dict(b) for s in picked for b in s.subscenes or []]
+    first.entity_ids = list(dict.fromkeys(i for s in picked for i in s.entity_ids))
+    first.reference_ids = list(dict.fromkeys(i for s in picked for i in s.reference_ids))
+    first.vivid = any(s.vivid for s in picked)
+    gone = {s.id for s in rest}
+    for frame in session.scalars(select(Image).where(Image.scene_id.in_(gone))):
+        frame.scene_id = first.id
+    for scene in rest:
+        session.delete(scene)
+    for n, scene in enumerate(s for s in episode.scenes if s.id not in gone):
+        scene.position = n
+    session.commit()
+    session.expire(episode, ["scenes"])  # the list still holds the deleted ones
+    return first
+
+
 def drop_from_episode(session: Session, scene: Scene) -> None:
     """Before a scene is deleted: an episode left without scenes goes too, the others
     close the gap."""
@@ -1003,41 +1038,70 @@ def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", latin).strip("_")[:40] or "x"
 
 
+def _scene_files(
+    session: Session, project: Project, scene: Scene, bundle: zipfile.ZipFile, folder: str = ""
+) -> list[str]:
+    """The scene's prompt, first frame and references written under `folder`; returns the
+    lines of the note saying which file is what."""
+    chapter = session.get(Chapter, scene.chapter_id)
+    refs = references(session, project, scene, chapter) if chapter else []
+    frame = session.scalars(
+        select(Image).where(Image.scene_id == scene.id).order_by(Image.created_at.desc())
+    ).first()
+    notes = [f"{folder}prompt.txt: the video prompt"]
+    bundle.writestr(f"{folder}prompt.txt", scene.prompt)
+    if frame is not None:
+        name = f"{folder}frame{_extension(frame)}"
+        bundle.write(settings.files_dir / frame.path, name)
+        notes.append(f"{name}: first frame of the scene (use as the start image)")
+    for ref in refs:
+        label = (
+            slug(ref.image.look_label)
+            if ref.role == "look"
+            else "_".join(filter(None, ["main", ref.image.angle]))
+        )
+        name = f"{folder}ref{ref.number:02d}_{slug(ref.entity.name)}_{label}{_extension(ref.image)}"
+        bundle.write(settings.files_dir / ref.image.path, name)
+        detail = f" ({ref.image.look_label})" if ref.role == "look" and ref.image.look_label else ""
+        notes.append(f"{name}: reference {ref.number} - {ref.entity.name}, {ref.role}{detail}")
+    return notes
+
+
 def archive(session: Session, project: Project, scene: Scene) -> bytes:
     """Everything to take to a video service: the prompt, the pictures under readable
     names, and a note saying which picture is who."""
     chapter = session.get(Chapter, scene.chapter_id)
-    refs = references(session, project, scene, chapter)
-    frame = session.scalars(
-        select(Image).where(Image.scene_id == scene.id).order_by(Image.created_at.desc())
-    ).first()
-    notes = [
-        f"{project.title} - {chapter.title} - {scene.title}",
-        "",
-        "prompt.txt: the video prompt",
-        "",
-    ]
     buffer = io.BytesIO()
     with zipfile.ZipFile(
         buffer, "w", zipfile.ZIP_STORED
     ) as bundle:  # pictures are compressed already
-        bundle.writestr("prompt.txt", scene.prompt)
-        if frame is not None:
-            name = "frame" + _extension(frame)
-            bundle.write(settings.files_dir / frame.path, name)
-            notes.append(f"{name}: first frame of the scene (use as the start image)")
-        for ref in refs:
-            label = (
-                slug(ref.image.look_label)
-                if ref.role == "look"
-                else "_".join(filter(None, ["main", ref.image.angle]))
-            )
-            name = f"ref{ref.number:02d}_{slug(ref.entity.name)}_{label}{_extension(ref.image)}"
-            bundle.write(settings.files_dir / ref.image.path, name)
-            detail = (
-                f" ({ref.image.look_label})" if ref.role == "look" and ref.image.look_label else ""
-            )
-            notes.append(f"{name}: reference {ref.number} - {ref.entity.name}, {ref.role}{detail}")
+        notes = [f"{project.title} - {chapter.title} - {scene.title}", ""]
+        notes += _scene_files(session, project, scene, bundle)
+        bundle.writestr("README.txt", "\n".join(notes))
+    return buffer.getvalue()
+
+
+def episode_archive(session: Session, project: Project, episode: Episode) -> bytes:
+    """An episode for a video service (owner's notes 29.11, item 84): a folder per scene in
+    order, each with its prompt and pictures, one video each; the episode's references,
+    which go with every scene, in a folder of their own (the owner's choice)."""
+    chapter = session.get(Chapter, episode.chapter_id)
+    notes = [f"{project.title} - {chapter.title if chapter else ''} - {episode.title}", ""]
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as bundle:
+        for n, scene in enumerate(episode.scenes, 1):
+            folder = f"scene_{n:02d}_{slug(scene.title)}/"
+            notes.append(f"Scene {n}: {scene.title}")
+            notes += _scene_files(session, project, scene, bundle, folder)
+            notes.append("")
+        shared = episode_references(session, project, episode)
+        if shared:
+            notes.append("episode_references/: pictures for every scene of the episode")
+        for n, image in enumerate(shared, 1):
+            name = f"episode_references/ref{n:02d}{_extension(image)}"
+            bundle.write(settings.files_dir / image.path, name)
+            who = f" - {image.entity.name}" if image.entity else ""
+            notes.append(f"{name}: episode reference {n}{who}")
         bundle.writestr("README.txt", "\n".join(notes))
     return buffer.getvalue()
 

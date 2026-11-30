@@ -121,6 +121,11 @@ export default function Scenes() {
                 key={episodeId}
                 projectId={projectId}
                 episodeId={episodeId}
+                startMerging={search.get('merge') === '1'}
+                onMerged={(id) => {
+                  loadList()
+                  navigate(`/projects/${projectId}/scenes/${id}`)
+                }}
                 scenes={list.filter((s) => s.episode_id === episodeId)}
                 onClose={() => navigate(`/projects/${projectId}/scenes`)}
                 onOpenScene={(id) => navigate(`/projects/${projectId}/scenes/${id}`)}
@@ -298,6 +303,9 @@ interface TextsProps {
   /** "Add to the description" for an illustrator: the scene's dialogue makes the offer for
    *  the whole scene or for one block (`sub`, -1 is the whole scene). */
   onEnrich?: (sub: number) => void
+  /** "Merge" beside "Add more" (owner's notes 29.11, item 83): only in an episode of several
+   *  scenes; it opens the episode with the scenes to tick. */
+  onMerge?: () => void
 }
 
 /** Two folds like a card's sections: the scene as written for the screen, and the book's
@@ -305,7 +313,7 @@ interface TextsProps {
  *  28.11, items 67, 68), each with its own "Add more"; "Rebuild" writes them anew from the
  *  book. "Add more" suggests what fits but the book does not say; it is shown marked and
  *  saved only by "Apply" (owner's notes 25.11). */
-function SceneTexts({ scene, writing, aiReady, onChange, onEnrich }: TextsProps) {
+function SceneTexts({ scene, writing, aiReady, onChange, onEnrich, onMerge }: TextsProps) {
   const { t } = useI18n()
   const [open, setOpen] = useState({ scene: true, book: false })
   // The block "Add more" works on in the window; -1 is the whole scene.
@@ -348,6 +356,11 @@ function SceneTexts({ scene, writing, aiReady, onChange, onEnrich }: TextsProps)
         </button>
       )
     )
+  const mergeButton = onMerge && (
+    <button className="quick-reply" title={t('scene.merge.hint')} onClick={onMerge}>
+      {t('scene.merge')}
+    </button>
+  )
   return (
     <div className="stack scene-texts">
       {/* The book's own text first, the scene's text under it (owner's notes 28.11, item 50). */}
@@ -417,7 +430,10 @@ function SceneTexts({ scene, writing, aiReady, onChange, onEnrich }: TextsProps)
                       </p>
                     ))}
                     {sub.goal && <p className="small muted">{sub.goal}</p>}
-                    <div className="row">{enrichButton(n)}</div>
+                    <div className="row">
+                      {enrichButton(n)}
+                      {n === subs.length - 1 && mergeButton}
+                    </div>
                   </div>
                 </details>
               ))}
@@ -438,7 +454,10 @@ function SceneTexts({ scene, writing, aiReady, onChange, onEnrich }: TextsProps)
               )}
               {/* "Add to the description" sits at the end of the open scene text, not on its
                   heading (items 34, 35, 43, 50); for an illustrator the offer comes in the dialogue. */}
-              <div className="row">{enrichButton(-1)}</div>
+              <div className="row">
+                {enrichButton(-1)}
+                {mergeButton}
+              </div>
             </>
           )}
         </>
@@ -562,6 +581,7 @@ interface ViewProps {
 
 function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onDelete }: ViewProps) {
   const { t } = useI18n()
+  const navigate = useNavigate()
   const aiReady = useTextModelReady()
   const [error, setError] = useState('')
   // The picture window over the scene, for a card in it.
@@ -666,6 +686,11 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
         writing={writing}
         aiReady={!!aiReady}
         onChange={onChange}
+        onMerge={
+          scene.episode_size > 1
+            ? () => navigate(`/projects/${projectId}/scenes?episode=${scene.episode_id}&merge=1`)
+            : undefined
+        }
         onEnrich={(sub) => {
           setEnrichSub(sub)
           setEnrichAsk((n) => n + 1)

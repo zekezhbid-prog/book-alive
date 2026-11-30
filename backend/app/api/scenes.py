@@ -389,6 +389,40 @@ def _episode_out(session: SessionDep, episode: Episode) -> EpisodeOut:
     )
 
 
+class MergeRequest(BaseModel):
+    scene_ids: list[str] = Field(max_length=200)
+
+
+@router.post("/episodes/{episode_id}/merge")
+def merge_scenes(episode_id: str, body: MergeRequest, session: SessionDep) -> SceneOut:
+    """ "Merge": neighbouring scenes of the episode made one, no model (item 83)."""
+    episode = session.get(Episode, episode_id)
+    if episode is None:
+        raise HTTPException(404, "episode_not_found")
+    try:
+        scene = service.merge_scenes(session, episode, body.scene_ids)
+    except service.BadMerge as exc:
+        raise HTTPException(422, str(exc)) from exc
+    chapter = session.get(Chapter, scene.chapter_id)
+    return _full(session, scene, chapter, session.get(Project, scene.project_id))
+
+
+@router.get("/episodes/{episode_id}/archive")
+def download_episode(episode_id: str, session: SessionDep) -> Response:
+    """The episode as a zip: a folder per scene and the episode's references (item 84)."""
+    episode = session.get(Episode, episode_id)
+    if episode is None:
+        raise HTTPException(404, "episode_not_found")
+    project = session.get(Project, episode.project_id)
+    data = service.episode_archive(session, project, episode)
+    name = f"{service.slug(episode.title)}.zip"
+    return Response(
+        data,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
 @router.put("/episodes/{episode_id}/references")
 def choose_episode_references(
     episode_id: str, body: EpisodeReferencesRequest, session: SessionDep

@@ -727,3 +727,71 @@ def test_deleting_the_last_scene_deletes_its_episode(client, session, book):
     assert client.delete(f"/api/scenes/{scene.id}").status_code == 204
     session.expire_all()
     assert session.get(Episode, episode_id) is None
+
+
+def _episode_of_three(session, book):
+    """Three scenes of one episode, as "Rebuild" leaves them."""
+    scenes = [
+        service.mark_scene(session, book.mill, a, b, title)
+        for a, b, title in [(0, 1, "Раз"), (2, 2, "Два"), (3, 3, "Три")]
+    ]
+    first = scenes[0]
+    for n, scene in enumerate(scenes):
+        if n:
+            old = scene.episode
+            scene.episode = first.episode
+            session.delete(old)
+        scene.position = n
+        scene.summary = f"Текст {n + 1}."
+    first.prompt = "Prompt one."
+    session.commit()
+    return scenes
+
+
+def test_neighbouring_scenes_merge_into_the_first(client, session, book):
+    """Item 83: the text is joined, the references put together, the dialogue is the first
+    one's; no model is asked."""
+    one, two, three = _episode_of_three(session, book)
+    one.reference_ids, two.reference_ids = ["a"], ["a", "b"]
+    one.chat = [{"role": "user", "text": "первая"}]
+    session.commit()
+    two_id, three_id = two.id, three.id
+    url = f"/api/episodes/{one.episode_id}/merge"
+    assert client.post(url, json={"scene_ids": [one.id, three.id]}).status_code == 422
+    assert client.post(url, json={"scene_ids": [two.id]}).status_code == 422
+    merged = client.post(url, json={"scene_ids": [two.id, one.id]}).json()
+    assert merged["id"] == one.id and merged["episode_size"] == 2
+    assert (merged["paragraph_from"], merged["paragraph_to"]) == (0, 2)
+    assert merged["summary"] == "Текст 1.\n\nТекст 2."
+    session.expire_all()
+    kept = session.get(Scene, one.id)
+    assert kept.reference_ids == ["a", "b"] and kept.chat == [{"role": "user", "text": "первая"}]
+    assert session.get(Scene, two_id) is None
+    assert session.get(Scene, three_id).position == 1
+
+
+def test_an_episode_exports_a_folder_per_scene_and_its_own_references(client, session, book):
+    """Item 84: one folder per scene in order with its prompt and pictures, and the
+    episode's references in a folder of their own."""
+    one, _, _ = _episode_of_three(session, book)
+    shared = Image(
+        project_id=book.id,
+        origin="upload",
+        style_key=style_key(book),
+        path="s.png",
+        mime="image/png",
+    )
+    session.add(shared)
+    session.commit()
+    (settings.files_dir / "s.png").write_bytes(b"png")
+    one.episode.reference_ids = [shared.id]
+    session.commit()
+    response = client.get(f"/api/episodes/{one.episode_id}/archive")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    names = zipfile.ZipFile(io.BytesIO(response.content)).namelist()
+    assert "scene_01_raz/prompt.txt" in names and "scene_03_tri/prompt.txt" in names
+    assert "episode_references/ref01.png" in names and "README.txt" in names
+    prompt = zipfile.ZipFile(io.BytesIO(response.content)).read("scene_01_raz/prompt.txt")
+    assert prompt.decode() == "Prompt one."
+    assert client.get("/api/episodes/nope/archive").status_code == 404

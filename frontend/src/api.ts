@@ -1052,6 +1052,9 @@ export const api = {
     request<Scene>('PUT', `/scenes/${id}/prompt`, { prompt }),
   /** The user's own choice of the pictures that go with the scene; empty: back to the rules. */
   episode: (id: string) => request<Episode>('GET', `/episodes/${id}`),
+  /** Neighbouring scenes of the episode made one, no model (item 83); the first stays. */
+  mergeScenes: (episodeId: string, sceneIds: string[]) =>
+    request<Scene>('POST', `/episodes/${episodeId}/merge`, { scene_ids: sceneIds }),
   /** The pictures that go with every scene of the episode (item 72). */
   chooseEpisodeReferences: (id: string, imageIds: string[]) =>
     request<Episode>('PUT', `/episodes/${id}/references`, { image_ids: imageIds }),

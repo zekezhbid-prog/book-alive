@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api, type Episode, type ImageInfo, type SceneBrief } from '../api'
+import { ask } from '../dialogs'
 import { errorText, useI18n } from '../i18n'
 import { CardTile } from './CardGrid'
 import { RefThumbs } from './DrawDialog'
 import FoldHead from './FoldHead'
-import { PlusIcon } from './icons'
+import { DownloadIcon, PlusIcon } from './icons'
 
 interface Props {
   projectId: string
@@ -15,8 +16,12 @@ interface Props {
   onOpenScene: (id: string) => void
   /** The episode's own buttons beside the title: merge, export (item 83, 84). */
   tools?: ReactNode
-  /** Under the scenes: merging scenes picks them here. */
+  /** Under the scenes. */
   children?: ReactNode
+  /** Opened by "Merge" in a scene: the scenes to tick are shown at once. */
+  startMerging?: boolean
+  /** The scenes were merged into this one. */
+  onMerged: (sceneId: string) => void
 }
 
 /**
@@ -24,12 +29,32 @@ interface Props {
  * the pictures that go with every scene of it, and its scenes as cards the width of the
  * field; a card opens the scene and its own dialogue.
  */
-export default function EpisodeView({ projectId, episodeId, scenes, onClose, onOpenScene, tools, children }: Props) {
+export default function EpisodeView({ projectId, episodeId, scenes, onClose, onOpenScene, tools, children, startMerging = false, onMerged }: Props) {
   const { t } = useI18n()
   const [episode, setEpisode] = useState<Episode | null>(null)
   const [error, setError] = useState('')
   const [refsOpen, setRefsOpen] = useState(true)
   const [picking, setPicking] = useState(false)
+  // "Merge" (item 83): neighbouring scenes ticked, then joined without a model.
+  const [merging, setMerging] = useState(startMerging)
+  const [ticked, setTicked] = useState<string[]>([])
+  const order = scenes.map((s) => s.id)
+  const tickedSorted = order.filter((id) => ticked.includes(id))
+  const sideBySide =
+    tickedSorted.length >= 2 &&
+    order.indexOf(tickedSorted[tickedSorted.length - 1]) - order.indexOf(tickedSorted[0]) === tickedSorted.length - 1
+  const merge = async () => {
+    if (!sideBySide || !(await ask(t('episode.merge.confirm', { n: tickedSorted.length })))) return
+    setError('')
+    try {
+      const merged = await api.mergeScenes(episodeId, tickedSorted)
+      setMerging(false)
+      setTicked([])
+      onMerged(merged.id)
+    } catch (e) {
+      setError(errorText(t, e))
+    }
+  }
   useEffect(() => {
     let live = true
     api.episode(episodeId).then(
@@ -57,6 +82,16 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
       <div className="row card-head">
         <h1 className="entity-name grow">{first?.episode_title || t('book.untitled')}</h1>
         {tools}
+        {/* The episode for a video service: a folder per scene and the shared pictures (item 84). */}
+        <a
+          className="btn ghost icon"
+          href={`/api/episodes/${episodeId}/archive`}
+          download
+          title={t('episode.export')}
+          aria-label={t('episode.export')}
+        >
+          <DownloadIcon />
+        </a>
         <button className="btn ghost card-close" title={t('app.close')} aria-label={t('app.close')} onClick={onClose}>
           ✕
         </button>
@@ -91,30 +126,72 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
           )}
         </div>
       )}
-      <h4 className="episode-scenes-title">{t('episode.scenes.title')}</h4>
+      <div className="row episode-scenes-head">
+        <h4 className="episode-scenes-title grow">{t('episode.scenes.title')}</h4>
+        {merging ? (
+          <>
+            <span className="faint small">{t(sideBySide || tickedSorted.length < 2 ? 'episode.merge.pick' : 'episode.merge.side')}</span>
+            <button className="btn primary small" disabled={!sideBySide} onClick={() => void merge()}>
+              {t('episode.merge.do', { n: tickedSorted.length })}
+            </button>
+            <button
+              className="btn ghost small"
+              onClick={() => {
+                setMerging(false)
+                setTicked([])
+              }}
+            >
+              {t('app.cancel')}
+            </button>
+          </>
+        ) : (
+          scenes.length > 1 && (
+            <button className="btn ghost small" title={t('scene.merge.hint')} onClick={() => setMerging(true)}>
+              {t('scene.merge')}
+            </button>
+          )
+        )}
+      </div>
       {/* Each scene a card the width of the field, its number and a few lines of it. */}
       <div className="card-grid episode-scenes">
         {scenes.map((scene) => (
-          <CardTile
-            key={scene.id}
-            item={{
-              id: scene.id,
-              title: `${t('scene.number', { n: scene.position + 1 })} · ${scene.title || t('book.untitled')}`,
-              text: scene.summary,
-              cover: scene.cover,
-              extra: (
-                <>
-                  {scene.stale && <span className="dot" title={t('scene.stale')} />}
-                  {scene.has_prompt && (
-                    <span className="has-prompt" title={t('scenes.has_prompt')}>
-                      ✓
-                    </span>
-                  )}
-                </>
-              ),
-            }}
-            onClick={() => onOpenScene(scene.id)}
-          />
+          <div key={scene.id} className="tile-wrap">
+            <CardTile
+              picked={merging && ticked.includes(scene.id)}
+              item={{
+                id: scene.id,
+                title: `${t('scene.number', { n: scene.position + 1 })} · ${scene.title || t('book.untitled')}`,
+                text: scene.summary,
+                cover: scene.cover,
+                extra: (
+                  <>
+                    {scene.stale && <span className="dot" title={t('scene.stale')} />}
+                    {scene.has_prompt && (
+                      <span className="has-prompt" title={t('scenes.has_prompt')}>
+                        ✓
+                      </span>
+                    )}
+                  </>
+                ),
+              }}
+              onClick={() =>
+                merging
+                  ? setTicked((had) => (had.includes(scene.id) ? had.filter((id) => id !== scene.id) : [...had, scene.id]))
+                  : onOpenScene(scene.id)
+              }
+            />
+            {merging && (
+              <input
+                type="checkbox"
+                className="tile-check"
+                checked={ticked.includes(scene.id)}
+                aria-label={`${t('scene.merge')}: ${scene.title}`}
+                onChange={(e) =>
+                  setTicked((had) => (e.target.checked ? [...had, scene.id] : had.filter((id) => id !== scene.id)))
+                }
+              />
+            )}
+          </div>
         ))}
       </div>
       {children}
