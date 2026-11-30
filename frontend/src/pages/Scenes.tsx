@@ -31,8 +31,9 @@ import { saveView, useView } from '../view'
 import { ask, askDelete } from '../dialogs'
 import { ProposalList } from '../components/SceneProposals'
 import AiNotice, { useTextModelReady } from '../components/AiNotice'
-import { CheckIcon, DownloadIcon, GoldSparklesSymbol, OutlinePlusSymbol, PencilIcon, PlusIcon, RefreshIcon, SparklesIcon, TrashIcon, UploadIcon } from '../components/icons'
+import { CheckIcon, DownloadIcon, GoldSparklesSymbol, GoldPlusSymbol, PencilIcon, PlusIcon, RefreshIcon, SparklesIcon, TrashIcon, UploadIcon } from '../components/icons'
 import FoldHead from '../components/FoldHead'
+import IconButton from '../components/IconButton'
 
 type Participant = Scene['participants'][number]
 
@@ -92,7 +93,7 @@ export default function Scenes() {
               <CardGrid
                 actions={[
                   {
-                    icon: <OutlinePlusSymbol />,
+                    icon: <GoldPlusSymbol />,
                     title: t('tiles.scene.mark'),
                     hint: t('tiles.scene.mark.hint'),
                     onClick: markByHand,
@@ -382,15 +383,13 @@ function SceneTexts({ scene, writing, aiReady, onChange, onEnrich, onMerge }: Te
         onToggle={() => setOpen((now) => ({ ...now, scene: !now.scene }))}
       >
         {/* "Rebuild": the blocks written anew from the book (item 67), two arrows (item 39). */}
-        <button
-          className="btn ghost small icon"
+        <IconButton
+          label={t('scene.text.rebuild')} small
           disabled={!aiReady || rebuilding}
-          title={t('scene.text.rebuild')}
-          aria-label={t('scene.text.rebuild')}
           onClick={() => void rebuild()}
         >
           <RefreshIcon />
-        </button>
+        </IconButton>
       </FoldHead>
       {enriching !== null && (
         <EnrichDialog
@@ -517,9 +516,9 @@ function EnrichDialog({
       <div className="dialog stack enrich-dialog">
         <div className="row">
           <h2 className="grow">{t('scene.enrich.title')}</h2>
-          <button className="btn ghost small icon" title={t('app.close')} aria-label={t('app.close')} disabled={busy !== ''} onClick={onClose}>
+          <IconButton label={t('app.close')} small disabled={busy !== ''} onClick={onClose}>
             ✕
-          </button>
+          </IconButton>
         </div>
         <p className="muted small">{t('scene.enrich.hint')}</p>
         <div className="row">
@@ -641,26 +640,22 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
       <div className="row">
         <h1 className="entity-name grow">{scene.title || t('book.untitled')}</h1>
         {/* Saving the scene and deleting it are icons beside the ✕ (owner's notes 26.11). */}
-        <button
-          className="btn ghost small icon"
+        <IconButton
+          label={t('export.button')} small
           disabled={aiReady === false}
-          title={t('export.button')}
-          aria-label={t('export.button')}
           onClick={openExport}
         >
           <UploadIcon />
-        </button>
-        <button
-          className="btn ghost small icon danger bin"
-          title={t('scene.delete')}
-          aria-label={t('scene.delete')}
+        </IconButton>
+        <IconButton
+          label={t('scene.delete')} small danger className="bin"
           onClick={onDelete}
         >
           <TrashIcon />
-        </button>
-        <button className="btn ghost card-close" title={t('app.close')} aria-label={t('app.close')} onClick={onClose}>
+        </IconButton>
+        <IconButton label={t('app.close')} className="card-close" onClick={onClose}>
           ✕
-        </button>
+        </IconButton>
       </div>
       <div className="row wrap muted">
         <Link to={`/projects/${projectId}/chapters/${scene.chapter_id}?p=${scene.paragraph_from}`}>
@@ -877,14 +872,12 @@ function RefSlot({ title, pictures, empty, addTitle, onAdd, onToggle, onEdit }: 
         )}
         {/* "Change" in the picture's corner: the caption below stays wide enough for the name. */}
         {onEdit && shown?.id && shown.inVideo && (
-          <button
-            className="btn ghost small icon ref-edit"
-            title={t('scene.change')}
-            aria-label={t('scene.change')}
+          <IconButton
+            label={t('scene.change')} small className="ref-edit"
             onClick={() => onEdit(shown.id!)}
           >
             <PencilIcon />
-          </button>
+          </IconButton>
         )}
         {pictures.length > 1 && (
           <>
@@ -907,18 +900,16 @@ function RefSlot({ title, pictures, empty, addTitle, onAdd, onToggle, onEdit }: 
             {title}
           </span>
           {onToggle && shown?.id && (
-            <button
-              className={`btn ghost small icon ${shown.inVideo ? 'on' : ''}`}
-              title={t(shown.inVideo ? 'scene.ref.drop' : 'scene.ref.take')}
-              aria-label={t(shown.inVideo ? 'scene.ref.drop' : 'scene.ref.take')}
+            <IconButton
+              label={t(shown.inVideo ? 'scene.ref.drop' : 'scene.ref.take')} small on={shown.inVideo}
               onClick={() => onToggle(shown.id!)}
             >
               {shown.inVideo ? '✕' : <CheckIcon />}
-            </button>
+            </IconButton>
           )}
-          <button className="btn ghost small icon" title={addTitle} aria-label={addTitle} onClick={onAdd}>
+          <IconButton label={addTitle} small onClick={onAdd}>
             <PlusIcon />
-          </button>
+          </IconButton>
         </div>
         <div className="faint small">{shown ? shown.note : empty}</div>
       </figcaption>

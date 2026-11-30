@@ -8,6 +8,7 @@ import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold } from './DrawDial
 import { zoomLink } from './Lightbox'
 import { CopyIcon, RefreshIcon, UploadIcon } from './icons'
 import { useShowPrompt } from '../showPrompt'
+import IconButton from './IconButton'
 
 type Busy = '' | 'prompt' | 'frame' | 'enrich' | 'apply' | 'upload'
 
@@ -260,15 +261,13 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
           startOpen={n === lastPrompt}
           tools={
             n === lastPrompt && (
-              <button
-                className="btn ghost small icon"
+              <IconButton
+                label={t('scene.chat.rebuild')} small
                 disabled={off}
-                title={t('scene.chat.rebuild')}
-                aria-label={t('scene.chat.rebuild')}
                 onClick={() => void build('')}
               >
                 <RefreshIcon />
-              </button>
+              </IconButton>
             )
           }
         >
@@ -379,15 +378,13 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
         onError={setError}
         size={{ value: size, onChange: setSize }}
         tools={
-          <button
-            className="btn ghost small icon"
+          <IconButton
+            label={t('scene.chat.clip')} small
             disabled={off}
-            title={t('scene.chat.clip')}
-            aria-label={t('scene.chat.clip')}
             onClick={() => clip.current?.click()}
           >
             <UploadIcon />
-          </button>
+          </IconButton>
         }
       />
     </section>

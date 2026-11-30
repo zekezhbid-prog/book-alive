@@ -15,6 +15,7 @@ import { askDelete } from '../dialogs'
 import AiNotice, { useTextModelReady } from './AiNotice'
 import { Composer } from './Composer'
 import { BoldPlusIcon, CloseIcon, GearIcon, SaveIcon, TrashIcon } from './icons'
+import IconButton from './IconButton'
 
 interface Props {
   projectId: string
@@ -242,14 +243,12 @@ export default function ChatPanel({ projectId, chapters, chapterId, canSuggest, 
           <BoldPlusIcon />
         </button>
         {onClose && (
-          <button
-            className="btn ghost small icon"
+          <IconButton
+            label={t('chat.close')} small
             onClick={onClose}
-            title={t('chat.close')}
-            aria-label={t('chat.close')}
           >
             <CloseIcon />
-          </button>
+          </IconButton>
         )}
       </div>
       {threads.length > 0 && (
@@ -397,14 +396,12 @@ function ThreadSettings({
           {t('chat.settings.name')}
         </label>
         <span className="spacer" />
-        <button
-          className="btn ghost icon chat-settings-close"
+        <IconButton
+          label={t('app.cancel')} className="chat-settings-close"
           onClick={onCancel}
-          title={t('app.cancel')}
-          aria-label={t('app.cancel')}
         >
           <CloseIcon />
-        </button>
+        </IconButton>
       </div>
       <input
         id="chat-title"
@@ -451,14 +448,12 @@ function ThreadSettings({
           <SaveIcon />
         </button>
         <span className="spacer" />
-        <button
-          className="btn ghost icon danger"
+        <IconButton
+          label={t('chat.delete')} danger
           onClick={onDelete}
-          title={t('chat.delete')}
-          aria-label={t('chat.delete')}
         >
           <TrashIcon />
-        </button>
+        </IconButton>
       </div>
     </div>
   )

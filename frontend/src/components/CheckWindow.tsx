@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../i18n'
 import { CloseIcon } from './icons'
+import IconButton from './IconButton'
 
 interface Props {
   title: string
@@ -19,9 +20,9 @@ export default function CheckWindow({ title, onClose, children }: Props) {
       <div className="dialog stack scroll check-window">
         <div className="row">
           <h2 className="grow">{title}</h2>
-          <button className="btn ghost small icon" onClick={onClose} title={t('app.close')} aria-label={t('app.close')}>
+          <IconButton label={t('app.close')} small onClick={onClose}>
             <CloseIcon />
-          </button>
+          </IconButton>
         </div>
         {children}
       </div>

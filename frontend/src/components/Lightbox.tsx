@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore, type MouseEvent } from 'react'
 import { useI18n } from '../i18n'
+import IconButton from './IconButton'
 
 /**
  * Pictures open over the page, not in a new browser tab, and the arrows (or the keyboard)
@@ -80,9 +81,9 @@ export function LightboxHost() {
   return (
     <div className="lightbox" onMouseDown={(e) => e.target === e.currentTarget && set(null)}>
       <img src={shown.urls[shown.index]} alt="" />
-      <button className="btn ghost icon lightbox-close" title={t('app.close')} aria-label={t('app.close')} onClick={() => set(null)}>
+      <IconButton label={t('app.close')} className="lightbox-close" onClick={() => set(null)}>
         ✕
-      </button>
+      </IconButton>
       {(shown.captions?.[shown.index] || shown.actions?.length) && (
         <div className="lightbox-bar">
           {shown.captions?.[shown.index] && <span className="lightbox-caption">{shown.captions[shown.index]}</span>}

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useI18n } from '../i18n'
 import { QuestionIcon } from './icons'
+import IconButton from './IconButton'
 
 interface Props {
   title: string
@@ -17,14 +18,12 @@ export function HelpButton({ title, paragraphs }: Props) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button
-        className="btn ghost small icon"
-        title={t('help.open')}
-        aria-label={t('help.open')}
+      <IconButton
+        label={t('help.open')} small
         onClick={() => setOpen(true)}
       >
         <QuestionIcon />
-      </button>
+      </IconButton>
       {open && (
         <div
           className="overlay help-overlay"
@@ -33,14 +32,12 @@ export function HelpButton({ title, paragraphs }: Props) {
           <div className="dialog help-dialog" role="dialog" aria-label={title}>
             <div className="row">
               <h3 className="grow">{title}</h3>
-              <button
-                className="btn ghost small icon"
-                title={t('app.close')}
-                aria-label={t('app.close')}
+              <IconButton
+                label={t('app.close')} small
                 onClick={() => setOpen(false)}
               >
                 ✕
-              </button>
+              </IconButton>
             </div>
             <div className="stack help-body">
               {paragraphs.filter(Boolean).map((text) => (

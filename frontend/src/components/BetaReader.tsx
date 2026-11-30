@@ -6,6 +6,7 @@ import { errorText, useI18n, type MessageKey } from '../i18n'
 import CheckWindow, { CheckProgress, useWhen } from './CheckWindow'
 import { AiMark, TrashIcon } from './icons'
 import SelectAll from './SelectAll'
+import IconButton from './IconButton'
 
 const ASKS = ['liked', 'boring', 'disbelief', 'unclear', 'expect']
 const READERS = ['fan', 'casual', 'critic']
@@ -216,14 +217,12 @@ function ReviewList({ project, reviews, full, onOpen, onRemove, onLeave }: ListP
                   {whenText(review.created_at)}
                 </span>
               </button>
-              <button
-                className="btn ghost small icon danger"
-                title={t('app.delete')}
-                aria-label={t('app.delete')}
+              <IconButton
+                label={t('app.delete')} small danger
                 onClick={() => onRemove(review)}
               >
                 <TrashIcon />
-              </button>
+              </IconButton>
             </div>
             {review.outdated && <span className="faint small">{t('beta.outdated')}</span>}
             {full && (

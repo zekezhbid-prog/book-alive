@@ -22,6 +22,7 @@ import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold, type RefItem } fr
 import { HelpButton } from '../components/HelpButton'
 import { errorText, useI18n } from '../i18n'
 import { ask, askDelete } from '../dialogs'
+import IconButton from '../components/IconButton'
 
 /**
  * The "Pictures" section: illustrations of the book as a board of cards. A card is added by
@@ -283,21 +284,19 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
             }
           }}
         />
-        <button
-          className="btn ghost small icon"
+        <IconButton
+          label={t('images.pick')} small
           disabled={busy !== ''}
-          title={t('images.pick')}
-          aria-label={t('images.pick')}
           onClick={() => setPicking(true)}
         >
           <BookIcon />
-        </button>
-        <button className="btn ghost small icon gold" title={t('app.delete')} aria-label={t('app.delete')} onClick={remove}>
+        </IconButton>
+        <IconButton label={t('app.delete')} small danger onClick={remove}>
           <TrashIcon />
-        </button>
-        <button className="btn ghost small icon" title={t('app.close')} aria-label={t('app.close')} onClick={onClose}>
+        </IconButton>
+        <IconButton label={t('app.close')} small onClick={onClose}>
           ✕
-        </button>
+        </IconButton>
       </div>
       <DialogLog endRef={end}>
         {item?.messages.length === 0 && <p className="faint">{t('images.start')}</p>}
@@ -400,15 +399,13 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
         attachments={attached}
         onDetach={(ref) => setAttached((had) => had.filter((a) => a.id !== ref))}
         tools={
-          <button
-            className="btn ghost small icon"
+          <IconButton
+            label={t('refs.attach')} small
             disabled={busy !== ''}
-            title={t('refs.attach')}
-            aria-label={t('refs.attach')}
             onClick={() => clip.current?.click()}
           >
             <PaperclipIcon />
-          </button>
+          </IconButton>
         }
       />
     </section>
@@ -434,14 +431,14 @@ function BookPicker({ project, onPick, onClose }: PickerProps) {
       <div className="dialog stack scroll">
         <div className="row">
           {chapter && (
-            <button className="btn ghost small icon" title={t('images.pick.back')} aria-label={t('images.pick.back')} onClick={() => setChapter(null)}>
+            <IconButton label={t('images.pick.back')} small onClick={() => setChapter(null)}>
               ‹
-            </button>
+            </IconButton>
           )}
           <h3 className="grow">{chapter ? chapter.title || t('book.untitled') : t('images.pick')}</h3>
-          <button className="btn ghost small icon" title={t('app.close')} aria-label={t('app.close')} onClick={onClose}>
+          <IconButton label={t('app.close')} small onClick={onClose}>
             ✕
-          </button>
+          </IconButton>
         </div>
         {!chapter && (
           <div className="stack">

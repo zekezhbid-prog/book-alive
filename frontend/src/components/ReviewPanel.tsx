@@ -18,6 +18,7 @@ import ChapterStats from './ChapterStats'
 import CheckWindow, { CheckProgress, useWhen } from './CheckWindow'
 import SelectAll from './SelectAll'
 import { AiMark, TrashIcon } from './icons'
+import IconButton from './IconButton'
 
 interface Props {
   project: Project
@@ -440,14 +441,12 @@ function CheckSetup({ project, kind, offer, initial, onStart, onOpen }: SetupPro
                 <button className="hit grow" title={t('review.open')} onClick={() => reopen(brief)}>
                   <RunLine project={project} run={brief} />
                 </button>
-                <button
-                  className="btn ghost small icon danger"
-                  title={t('app.delete')}
-                  aria-label={t('app.delete')}
+                <IconButton
+                  label={t('app.delete')} small danger
                   onClick={() => remove(brief)}
                 >
                   <TrashIcon />
-                </button>
+                </IconButton>
               </li>
             ))}
           </ul>

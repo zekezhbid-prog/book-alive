@@ -266,9 +266,6 @@ function GoldSymbol({ id, children }: { id: string; children: (fill: string) => 
   )
 }
 
-// A cross with rounded arms and soft inner corners.
-const PLUS =
-  'M43 12h14a6 6 0 0 1 6 6v19h19a6 6 0 0 1 6 6v14a6 6 0 0 1-6 6H63v19a6 6 0 0 1-6 6H43a6 6 0 0 1-6-6V63H18a6 6 0 0 1-6-6V43a6 6 0 0 1 6-6h19V18a6 6 0 0 1 6-6z'
 // One large four-pointed star and two small ones, with slightly curved sides.
 const STARS = [
   'M40 12c2.5 14 8 21.5 24 26-16 4.5-21.5 12-24 26-2.5-14-8-21.5-24-26 16-4.5 21.5-12 24-26z',
@@ -276,13 +273,12 @@ const STARS = [
   'M74 8c1 5 2.8 7.4 8 8.6-5.2 1.2-7 3.6-8 8.6-1-5-2.8-7.4-8-8.6 5.2-1.2 7-3.6 8-8.6z',
 ]
 
-/** The same plus drawn as a gold outline, like every other icon (owner's notes 29.11, item 97). */
-export function OutlinePlusSymbol() {
-  return (
-    <svg viewBox="0 0 100 100" className="gold-symbol outline" aria-hidden="true">
-      <path d={PLUS} fill="none" stroke="var(--accent)" strokeWidth={3} strokeLinejoin="round" />
-    </svg>
-  )
+// The plus of "add by hand" / "create new": thin rounded arms (owner's notes 30.11, item 109).
+const THIN_PLUS = 'M44 18a6 6 0 0 1 12 0v26h26a6 6 0 0 1 0 12H56v26a6 6 0 0 1-12 0V56H18a6 6 0 0 1 0-12h26z'
+
+/** The plus in the same shining gold as the AI stars beside it (owner's notes 30.11, item 109). */
+export function GoldPlusSymbol() {
+  return <GoldSymbol id="gold-plus">{(fill) => <path d={THIN_PLUS} fill={fill} />}</GoldSymbol>
 }
 
 /** A section that is ready: the same shining gold, no green (owner's notes 28.11, item 63). */
@@ -304,11 +300,12 @@ export function GoldSparklesSymbol() {
   )
 }
 
+/** An open book, plain at a glance (owner's notes 30.11, item 115). */
 export function BookIcon() {
   return (
     <svg {...stroke}>
-      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z" />
-      <path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5" />
+      <path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z" />
+      <path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z" />
     </svg>
   )
 }

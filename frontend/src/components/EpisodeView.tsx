@@ -6,6 +6,7 @@ import { CardTile } from './CardGrid'
 import { RefThumbs } from './DrawDialog'
 import FoldHead from './FoldHead'
 import { DownloadIcon, PlusIcon } from './icons'
+import IconButton from './IconButton'
 
 interface Props {
   projectId: string
@@ -83,18 +84,16 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
         <h1 className="entity-name grow">{first?.episode_title || t('book.untitled')}</h1>
         {tools}
         {/* The episode for a video service: a folder per scene and the shared pictures (item 84). */}
-        <a
-          className="btn ghost icon"
+        <IconButton
+          label={t('episode.export')}
           href={`/api/episodes/${episodeId}/archive`}
           download
-          title={t('episode.export')}
-          aria-label={t('episode.export')}
         >
           <DownloadIcon />
-        </a>
-        <button className="btn ghost card-close" title={t('app.close')} aria-label={t('app.close')} onClick={onClose}>
+        </IconButton>
+        <IconButton label={t('app.close')} className="card-close" onClick={onClose}>
           ✕
-        </button>
+        </IconButton>
       </div>
       {first && <p className="muted small">{first.chapter_title || t('book.untitled')}</p>}
       {error && <p className="error small">{error}</p>}
@@ -105,15 +104,13 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
         onToggle={() => setRefsOpen(!refsOpen)}
         note={refs.length > 0 && <span className="faint small">{refs.length}</span>}
       >
-        <button
-          className="btn ghost small icon"
-          title={t('episode.refs.add')}
-          aria-label={t('episode.refs.add')}
+        <IconButton
+          label={t('episode.refs.add')} small
           disabled={!episode}
           onClick={() => setPicking(true)}
         >
           <PlusIcon />
-        </button>
+        </IconButton>
       </FoldHead>
       {refsOpen && (
         <div className="stack">
@@ -229,9 +226,9 @@ function PicturePicker({ projectId, taken, onPick, onClose }: { projectId: strin
       <div className="dialog stack scroll">
         <div className="row">
           <h3 className="grow">{t('episode.refs.pick')}</h3>
-          <button className="btn ghost small icon" title={t('app.close')} aria-label={t('app.close')} onClick={onClose}>
+          <IconButton label={t('app.close')} small onClick={onClose}>
             ✕
-          </button>
+          </IconButton>
         </div>
         {images === null && <p className="muted">{t('app.loading')}</p>}
         {images?.length === 0 && <p className="faint">{t('episode.refs.empty')}</p>}

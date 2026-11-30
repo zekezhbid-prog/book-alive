@@ -49,7 +49,7 @@ function Ask({ request, onClose }: { request: DialogRequest; onClose: (answer: s
         onCancel={() => onClose(null)}
         cancelLabel={request.no}
         main={
-          <button ref={ok} className={`btn ${request.danger ? 'danger-solid' : 'primary'}`}>
+          <button ref={ok} className="btn primary">
             {request.yes || t(request.danger ? 'app.delete' : 'app.ok')}
           </button>
         }

@@ -6,6 +6,7 @@ import { markMatches } from '../markMatches'
 import SceneProposalsDialog from './SceneProposals'
 import { ChevronIcon, ClapperIcon, CloseIcon, LockIcon } from './icons'
 import { shownTitle } from '../chapterTitle'
+import IconButton from './IconButton'
 
 export interface NamedEntity {
   id: string
@@ -104,29 +105,25 @@ export default function ChapterReader({
     navigate(`/projects/${project.id}/chapters/${to.id}`, { state: { pinned: pinnedNow } })
   }
   const leaf = (key: MessageKey, to: { id: string } | undefined, icon: ReactNode, label?: ReactNode) => (
-    <button
-      className="btn ghost small icon"
-      title={t(key)}
-      aria-label={t(key)}
+    <IconButton
+      label={t(key)} small
       disabled={!to || to.id === chapter.id}
       onClick={() => go(to)}
     >
       {icon}
       {label}
-    </button>
+    </IconButton>
   )
   // An icon, the name is the tooltip (owner's notes 27.11, item 24).
   const splitLabel = t('scenes.split')
   const splitButton = (
-    <button
-      className="btn ghost small icon"
-      title={splitLabel}
-      aria-label={splitLabel}
+    <IconButton
+      label={splitLabel} small
       disabled={!paragraphs.length || chapter.private}
       onClick={() => setSplitting(true)}
     >
       <ClapperIcon />
-    </button>
+    </IconButton>
   )
   // The state is the tooltip, no text by the lock (owner's notes 27.11, item 24).
   const privateLabel = chapter.private ? t('chapter.private.on') : t('chapter.private.off')
@@ -143,24 +140,21 @@ export default function ChapterReader({
         {leaf('chapter.prev', previous, <ChevronIcon dir="left" />)}
         {leaf('chapter.next', next, <ChevronIcon dir="right" />)}
         {leaf('chapter.last', last, <ChevronIcon dir="right" double />)}
-        <button
-          className={`btn ghost small icon ${chapter.private ? 'on' : ''}`}
+        <IconButton
+          label={privateLabel} small on={chapter.private}
           onClick={togglePrivate}
           title={`${privateLabel}. ${t('chapter.private.hint')}`}
-          aria-label={privateLabel}
           aria-pressed={chapter.private}
         >
           <LockIcon open={!chapter.private} />
-        </button>
+        </IconButton>
         {splitButton}
-        <button
-          className="btn ghost small icon phone-only"
-          title={t('chapter.close')}
-          aria-label={t('chapter.close')}
+        <IconButton
+          label={t('chapter.close')} small className="phone-only"
           onClick={() => navigate(`/projects/${project.id}`)}
         >
           <CloseIcon />
-        </button>
+        </IconButton>
       </div>
       {/* On a phone the chapter fills the screen and only this part scrolls (owner's notes 27.11, item 16). */}
       <div className="chapter-scroll" ref={scroller}>

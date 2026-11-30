@@ -6,6 +6,7 @@ import { ArrowDownIcon, ArrowUpIcon, BoldPlusIcon, PlusIcon, SparklesIcon, Trash
 import { AddCardDialog } from './AddCardDialog'
 import { FoldMark } from './FoldHead'
 import { shownTitle } from '../chapterTitle'
+import IconButton from './IconButton'
 
 type Section = 'chapters' | EntitySection | 'scenes'
 const SECTIONS: Section[] = ['chapters', 'characters', 'locations', 'items', 'scenes']
@@ -155,32 +156,23 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
             </button>
             {onMoveChapter && onDeleteChapter && (
               <span className="chapter-row-actions">
-                <button
-                  className="row-action"
-                  title={t('chapter.up')}
-                  aria-label={t('chapter.up')}
+                <IconButton label={t('chapter.up')} small className="row-action"
                   disabled={index === 0}
                   onClick={() => onMoveChapter(item.id, -1)}
                 >
                   <ArrowUpIcon />
-                </button>
-                <button
-                  className="row-action"
-                  title={t('chapter.down')}
-                  aria-label={t('chapter.down')}
+                </IconButton>
+                <IconButton label={t('chapter.down')} small className="row-action"
                   disabled={index === project.chapters.length - 1}
                   onClick={() => onMoveChapter(item.id, 1)}
                 >
                   <ArrowDownIcon />
-                </button>
-                <button
-                  className="row-action gold"
-                  title={t('chapter.delete')}
-                  aria-label={t('chapter.delete')}
+                </IconButton>
+                <IconButton label={t('chapter.delete')} danger small className="row-action"
                   onClick={() => onDeleteChapter(item.id)}
                 >
                   <TrashIcon />
-                </button>
+                </IconButton>
               </span>
             )}
           </div>
@@ -343,15 +335,13 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
         <div className="nav-list-head">
           <h4>{t(`nav.${current}`)}</h4>
           {isCards(current) && cardActions(current)}
-          <button
-            className="btn ghost icon phone-only nav-list-toggle"
+          <IconButton
+            label={t(listOpen ? 'nav.list.hide' : 'nav.list.show')} className="phone-only nav-list-toggle"
             aria-expanded={listOpen}
-            title={t(listOpen ? 'nav.list.hide' : 'nav.list.show')}
-            aria-label={t(listOpen ? 'nav.list.hide' : 'nav.list.show')}
             onClick={() => setListOpen(!listOpen)}
           >
             <FoldMark open={listOpen} />
-          </button>
+          </IconButton>
         </div>
         <nav
           onClick={(e) => {

@@ -24,7 +24,7 @@ import AiNotice, { useTextModelReady } from '../components/AiNotice'
 import {
   DownloadIcon,
   GoldSparklesSymbol,
-  OutlinePlusSymbol,
+  GoldPlusSymbol,
   PencilIcon,
   RefreshIcon,
   TrashIcon,
@@ -35,6 +35,7 @@ import { errorText, useI18n, type MessageKey, type Translate } from '../i18n'
 import { useView } from '../view'
 import { ask, askDelete } from '../dialogs'
 import SelectAll from '../components/SelectAll'
+import IconButton from '../components/IconButton'
 
 const POLL_MS = 2000
 
@@ -272,7 +273,7 @@ export default function Entities({ kind }: { kind: EntityKind }) {
                 // (owner's notes 28.11, items 48 and 59).
                 actions={[
                   {
-                    icon: <OutlinePlusSymbol />,
+                    icon: <GoldPlusSymbol />,
                     title: t(`nav.add.${section}`),
                     hint: t(`tiles.add.${kind}`),
                     onClick: () => setAdding(true),
@@ -451,44 +452,37 @@ function Card({ onClose, onDelete, onRebuild, onUncertain, entity, projectId, on
       <div className="stack">
         <div className="row card-head">
           <h1 className="entity-name grow">{entity.name}</h1>
-          <button
-            className="btn ghost icon"
-            title={t(entity.uncertain ? 'entities.confirm' : 'entities.doubt')}
-            aria-label={t(entity.uncertain ? 'entities.confirm' : 'entities.doubt')}
+          <IconButton
+            label={t(entity.uncertain ? 'entities.confirm' : 'entities.doubt')}
             aria-pressed={Boolean(entity.uncertain)}
             onClick={() => onUncertain(!entity.uncertain)}
           >
             {entity.uncertain ? <CheckIcon /> : <QuestionIcon />}
-          </button>
-          <button
-            className="btn ghost icon"
+          </IconButton>
+          <IconButton
+            label={t('improve.button')}
             title={t(onRebuild ? 'improve.button' : 'improve.busy')}
-            aria-label={t('improve.button')}
             disabled={!onRebuild}
             onClick={onRebuild}
           >
             <RefreshIcon />
-          </button>
-          <a
-            className="btn ghost icon"
+          </IconButton>
+          <IconButton
+            label={t('entities.export')}
             href={api.exportEntityUrl(entity.id)}
             download
-            title={t('entities.export')}
-            aria-label={t('entities.export')}
           >
             <DownloadIcon />
-          </a>
-          <button
-            className="btn ghost icon danger bin"
-            title={t('entities.delete')}
-            aria-label={t('entities.delete')}
+          </IconButton>
+          <IconButton
+            label={t('entities.delete')} danger className="bin"
             onClick={onDelete}
           >
             <TrashIcon />
-          </button>
-          <button className="btn ghost card-close" title={t('app.close')} aria-label={t('app.close')} onClick={onClose}>
+          </IconButton>
+          <IconButton label={t('app.close')} className="card-close" onClick={onClose}>
             ✕
-          </button>
+          </IconButton>
         </div>
         {entity.aliases.length > 0 && (
           <div className="row wrap muted">
@@ -833,17 +827,14 @@ function EditableText({
     <div className="stack">
       <FoldHead title={title} open={open || draft !== null} onToggle={() => setOpen(!open)}>
         {draft === null && (
-          <button
-            className="btn primary nav-action"
-            title={editLabel}
-            aria-label={editLabel}
+          <IconButton label={editLabel}
             onClick={() => {
               setOpen(true)
               setDraft(shown)
             }}
           >
             <PencilIcon />
-          </button>
+          </IconButton>
         )}
       </FoldHead>
       {!open && draft === null ? null : draft !== null ? (
@@ -1037,10 +1028,7 @@ function AuthorNotes({ entity, onChanged, onError }: {
         note={<span className="faint small">{notes.length}</span>}
       >
         {!editing && (
-          <button
-            className="btn primary nav-action"
-            title={t('notes.edit')}
-            aria-label={t('notes.edit')}
+          <IconButton label={t('notes.edit')}
             onClick={() => {
               setText(notes.join('\n'))
               setOpen(true)
@@ -1048,7 +1036,7 @@ function AuthorNotes({ entity, onChanged, onError }: {
             }}
           >
             <PencilIcon />
-          </button>
+          </IconButton>
         )}
       </FoldHead>
       {(open || editing) && <span className="faint small">{t('notes.hint')}</span>}

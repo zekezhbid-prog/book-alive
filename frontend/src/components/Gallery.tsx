@@ -7,6 +7,7 @@ import { MicButton } from './MicButton'
 import { zoomLink } from './Lightbox'
 import { AutoTextarea } from './AutoTextarea'
 import { ReferenceChat } from './ReferenceChat'
+import IconButton from './IconButton'
 
 interface Props {
   projectId: string
@@ -82,14 +83,11 @@ export default function Gallery({ projectId, entityId, kind, name, hasStyle, onC
           )}
           {/* With pictures, only a pencil like the other icons: the row keeps its room. */}
           {!!images?.length && (
-            <button
-              className="btn primary nav-action ref-edit"
-              title={t('gallery.edit')}
-              aria-label={t('gallery.edit')}
+            <IconButton label={t('gallery.edit')} className="ref-edit"
               onClick={() => setDialog(true)}
             >
               <PencilIcon />
-            </button>
+            </IconButton>
           )}
         </div>
         {error && <p className="error">{error}</p>}
@@ -148,14 +146,12 @@ export default function Gallery({ projectId, entityId, kind, name, hasStyle, onC
                     </span>
                   )}
                   <span className="spacer" />
-                  <button
-                    className="btn ghost small icon gold slot-drop"
-                    title={t('app.delete')}
-                    aria-label={t('app.delete')}
+                  <IconButton
+                    label={t('app.delete')} small danger className="slot-drop"
                     onClick={() => remove(image)}
                   >
                     <TrashIcon />
-                  </button>
+                  </IconButton>
                 </div>
               </figcaption>
             </figure>
@@ -206,14 +202,12 @@ function RefStrip({ images, onRemove }: { images: ImageInfo[]; onRemove: (image:
             <a {...zoomLink(images.map((i) => i.url), n)}>
               <img src={image.url} alt="" loading="lazy" />
             </a>
-            <button
-              className="btn ghost small icon gold slot-drop"
-              title={t('app.delete')}
-              aria-label={t('app.delete')}
+            <IconButton
+              label={t('app.delete')} small danger className="slot-drop"
               onClick={() => onRemove(image)}
             >
               <TrashIcon />
-            </button>
+            </IconButton>
           </figure>
         ))}
       </div>

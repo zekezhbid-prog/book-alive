@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { CloseIcon, MoveIcon, OutlinePlusSymbol, TrashIcon } from './icons'
+import { CloseIcon, MoveIcon, GoldPlusSymbol, TrashIcon } from './icons'
+import IconButton from './IconButton'
 
 export interface Tile {
   id: string
@@ -160,27 +161,23 @@ export default function CardGrid({ actions, tiles, create, onOpen, pictures, mor
               <span className="muted small">{active.countLabel}</span>
               <span className="spacer" />
               {pickAll(tiles)}
-              <button
-                className="btn ghost icon danger"
-                title={active.deleteLabel}
-                aria-label={active.deleteLabel}
+              <IconButton
+                label={active.deleteLabel} danger
                 disabled={active.selected.size === 0}
                 onClick={active.onDelete}
               >
                 <TrashIcon />
-              </button>
+              </IconButton>
               {active.moveTo && active.moveTo.length > 0 && (
                 <div className="add-sample">
-                  <button
-                    className="btn ghost icon"
-                    title={active.moveLabel}
-                    aria-label={active.moveLabel}
+                  <IconButton
+                    label={active.moveLabel ?? ''}
                     aria-expanded={moving}
                     disabled={active.selected.size === 0}
                     onClick={() => setMoving(!moving)}
                   >
                     <MoveIcon />
-                  </button>
+                  </IconButton>
                   {moving && active.selected.size > 0 && (
                     <div className="add-sample-menu">
                       <span className="faint small">{active.moveLabel}</span>
@@ -200,14 +197,12 @@ export default function CardGrid({ actions, tiles, create, onOpen, pictures, mor
                   )}
                 </div>
               )}
-              <button
-                className="btn ghost icon"
-                title={active.doneLabel}
-                aria-label={active.doneLabel}
+              <IconButton
+                label={active.doneLabel}
                 onClick={stop}
               >
                 <CloseIcon />
-              </button>
+              </IconButton>
             </>
           ) : (
             <>
@@ -224,7 +219,7 @@ export default function CardGrid({ actions, tiles, create, onOpen, pictures, mor
           {create && (
             <button className="tile tile-new" onClick={create.onClick}>
               <span className="tile-new-plus" aria-hidden>
-                <OutlinePlusSymbol />
+                <GoldPlusSymbol />
               </span>
               <span className="tile-title">{create.title}</span>
             </button>

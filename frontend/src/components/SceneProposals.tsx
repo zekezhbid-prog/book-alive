@@ -3,6 +3,7 @@ import { api, type SceneProposal, type SceneProposals } from '../api'
 import { errorText, useI18n } from '../i18n'
 import { confirmSplit } from '../sceneSplit'
 import { BusyProgress } from './CheckWindow'
+import IconButton from './IconButton'
 
 interface ListProps {
   chapterId: string
@@ -118,9 +119,9 @@ export default function SceneProposalsDialog({ chapterId, title, onClose, onPick
       <div className="dialog stack scroll">
         <div className="row">
           <h3 className="grow">{title || t('scenes.proposals.title')}</h3>
-          <button className="btn ghost small icon" title={t('app.close')} aria-label={t('app.close')} onClick={onClose}>
+          <IconButton label={t('app.close')} small onClick={onClose}>
             ✕
-          </button>
+          </IconButton>
         </div>
         <p className="small faint">{t('scenes.proposals.hint')}</p>
         {error && <p className="error small">{error}</p>}

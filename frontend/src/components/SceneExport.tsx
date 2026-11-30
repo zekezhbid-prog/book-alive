@@ -4,6 +4,7 @@ import { errorText, useI18n } from '../i18n'
 import { DownloadIcon } from './icons'
 import { MicButton } from './MicButton'
 import { AutoTextarea } from './AutoTextarea'
+import IconButton from './IconButton'
 
 const ASPECTS: SceneExportOptions['aspect'][] = ['16:9', '9:16', '1:1']
 const DURATIONS = [5, 10, 15, 20, 30, 45, 60]
@@ -58,9 +59,9 @@ export default function SceneExport({ scene, onClose }: { scene: Scene; onClose:
       <div className="dialog scene-export stack">
         <div className="row">
           <h2 className="grow">{t('export.title')}</h2>
-          <button className="btn ghost small icon" title={t('app.close')} aria-label={t('app.close')} disabled={busy} onClick={onClose}>
+          <IconButton label={t('app.close')} small disabled={busy} onClick={onClose}>
             ✕
-          </button>
+          </IconButton>
         </div>
         <p className="muted small">{t('export.hint')}</p>
 

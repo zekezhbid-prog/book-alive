@@ -12,6 +12,7 @@ import { askDelete } from '../dialogs'
 import { errorText, useI18n } from '../i18n'
 import { savesSettled } from '../saveQueue'
 import { saveView, useSide, useView, type View } from '../view'
+import IconButton from '../components/IconButton'
 
 export default function Book() {
   const { t } = useI18n()
@@ -216,14 +217,12 @@ export default function Book() {
 
         {sidePanel && (
           <aside className="side">
-            <button
-              className="btn ghost small icon side-close"
+            <IconButton
+              label={t('app.close')} small className="side-close"
               onClick={closeSide}
-              title={t('app.close')}
-              aria-label={t('app.close')}
             >
               <CloseIcon />
-            </button>
+            </IconButton>
             {side === 'versions' ? (
               <VersionsPanel project={project} onChanged={() => afterStructureChange()} onError={fail} />
             ) : (

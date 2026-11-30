@@ -20,6 +20,7 @@ import { zoomLink } from './Lightbox'
 import { Composer } from './Composer'
 import { Bubble, DialogLog, DrawnPicture, LangSwitch, PromptFold, RefFold } from './DrawDialog'
 import { latest, orderOf, padTo } from './refViews'
+import IconButton from './IconButton'
 
 interface Props {
   projectId: string
@@ -653,23 +654,19 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
           tools={
             <>
               <LangSwitch local={half === 'local'} onLocal={(on) => setHalf(on ? 'local' : 'english')} />
-              <button
-                className="btn ghost small icon"
+              <IconButton
+                label={t('ref.collect.again')} small
                 disabled={off}
-                title={t('ref.collect.again')}
-                aria-label={t('ref.collect.again')}
                 onClick={() => collect()}
               >
                 <RefreshIcon />
-              </button>
-              <button
-                className="btn ghost small icon"
-                title={t('generate.copy')}
-                aria-label={t('generate.copy')}
+              </IconButton>
+              <IconButton
+                label={t('generate.copy')} small
                 onClick={() => navigator.clipboard.writeText(prompt)}
               >
                 <CopyIcon />
-              </button>
+              </IconButton>
             </>
           }
           // The language marked in the switch from the first moment (item 64): while the
@@ -718,14 +715,12 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
               <span className="grow small">
                 <b>{v.label}</b> · {t(`variants.shape.${v.shape}`)} — {v.description}
               </span>
-              <button
-                className="btn ghost small icon"
-                title={t('app.delete')}
-                aria-label={t('app.delete')}
+              <IconButton
+                label={t('app.delete')} small
                 onClick={() => setFound(found.filter((x) => x.key !== v.key))}
               >
                 ✕
-              </button>
+              </IconButton>
             </div>
           ))}
           <div className="row wrap">
@@ -868,9 +863,9 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
             title={t('ref.title')}
             paragraphs={[t('ref.help.flow'), t('ref.help.text'), t('ref.help.clip'), t('generate.help.lang')]}
           />
-          <button className="btn ghost small icon" title={t('app.close')} aria-label={t('app.close')} onClick={onClose}>
+          <IconButton label={t('app.close')} small onClick={onClose}>
             ✕
-          </button>
+          </IconButton>
         </div>
         {withAngles && variants.length > 1 && (
           <div className="row wrap">
@@ -943,15 +938,13 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
               <>
                 <img src={editing.image.url} alt="" />
                 <span className="grow small">{t('ref.edit.attached', { view: viewLabel(editing.image.angle) })}</span>
-                <button
-                  className="btn ghost small icon"
+                <IconButton
+                  label={t('ref.edit.detach')} small
                   disabled={off}
-                  title={t('ref.edit.detach')}
-                  aria-label={t('ref.edit.detach')}
                   onClick={() => setEditing({ ...editing, attached: false })}
                 >
                   ✕
-                </button>
+                </IconButton>
               </>
             ) : (
               <span className="grow small muted">{t('ref.edit.detached', { view: viewLabel(editing.image.angle) })}</span>
@@ -979,15 +972,13 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
           attachments={samples.map((id) => ({ id, url: `/api/images/${id}/file` }))}
           onDetach={(id) => setSamples((had) => had.filter((s) => s !== id))}
           tools={
-            <button
-              className="btn ghost small icon"
+            <IconButton
+              label={t('ref.clip')} small
               disabled={off || !!pending || !!upload}
-              title={t('ref.clip')}
-              aria-label={t('ref.clip')}
               onClick={() => clip.current?.click()}
             >
               <PaperclipIcon />
-            </button>
+            </IconButton>
           }
         />
       </div>
