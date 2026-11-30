@@ -665,3 +665,34 @@ article.chapter .btn.primary.floating, .btn.primary.floating:hover {
   font-size: 11px; line-height: 1; color: var(--text); background: rgba(0, 0, 0, 0.85);
 }
 .ref-strip-remove:hover:not(:disabled) { color: var(--accent); }
+
+/* Design review 29.11, phone (items 86 to 89). */
+@media (max-width: 900px) {
+  /* 86: the list folds under its heading; the page starts right below. */
+  .nav-list:not(.open) > nav { display: none; }
+  .nav-list.open > nav { max-height: 60vh; overflow-y: auto; }
+  .nav-list-head { min-height: 48px; }
+  /* 87: the tabs scroll sideways; the faded edge says there is more. */
+  .topbar .tabs {
+    -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 40px), transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 40px), transparent 100%);
+    scrollbar-width: none; padding-right: 32px;
+  }
+  .topbar .tabs::-webkit-scrollbar { display: none; }
+  /* 89: the chat button is an icon and the page ends above it. */
+  .chat-fab { padding: 12px; }
+  .chat-fab-label { display: none; }
+}
+/* 89: whatever the width, the last card and its buttons clear the chat button. */
+.workspace > .reading { padding-bottom: 96px; }
+@media (max-width: 640px) {
+  /* 88: every target a finger can hit, 44 px; the area grows, not the drawing. */
+  .chapter-link, .hit, .nav-group, .btn.icon, .btn.small, .card-close, .account-button,
+  .composer-tools .btn.icon, .composer-tools .mic, .lang-select, .brand, .nav-episode-fold,
+  .bubble-head .btn.icon, .profile-head .btn.icon {
+    min-height: 44px;
+  }
+  .btn.icon, .card-close, .account-button, .composer-tools .btn.icon, .composer-tools .mic,
+  .bubble-head .btn.icon, .profile-head .btn.icon, .nav-episode-fold { min-width: 44px; }
+  .brand { display: inline-flex; align-items: center; }
+}

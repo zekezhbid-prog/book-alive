@@ -698,6 +698,8 @@ export const by: Record<string, string> = {
   'scene.look': 'аблічча',
   'scene.prompt': 'Промпт для відэа',
   'scene.number': 'Сцэна {n}',
+  'nav.list.show': 'Паказаць спіс',
+  'nav.list.hide': 'Схаваць спіс',
   'scene.merge': 'Аб’яднаць',
   'scene.merge.hint': 'Злучыць суседнія сцэны эпізода ў адну: тэксты склеяцца, рэферэнсы складуцца, дыялог застанецца ад першай. Без ШІ.',
   'episode.merge.pick': 'Адзначце суседнія сцэны',

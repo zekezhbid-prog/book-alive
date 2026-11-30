@@ -4,6 +4,7 @@ import { api, peek, type EntityBrief, type EntityKind, type EntitySection, type 
 import { errorText, useI18n } from '../i18n'
 import { ArrowDownIcon, ArrowUpIcon, BoldPlusIcon, PlusIcon, SparklesIcon, TrashIcon } from './icons'
 import { AddCardDialog } from './AddCardDialog'
+import { FoldMark } from './FoldHead'
 import { shownTitle } from '../chapterTitle'
 
 type Section = 'chapters' | EntitySection | 'scenes'
@@ -89,6 +90,9 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
       if (!next.delete(id)) next.add(id)
       return next
     })
+  // On a phone the list is a drop-down under its heading, the page right below it (design
+  // review 29.11, item 86); a pick closes it.
+  const [listOpen, setListOpen] = useState(false)
   // Episodes of several scenes opened in the tree (owner's notes 29.11, item 69); the one
   // with the open scene or the open episode is open anyway.
   const [openEpisodes, setOpenEpisodes] = useState<Set<string>>(new Set())
@@ -334,13 +338,28 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
 
   return (
     <aside className="project-nav">
-      <div className="nav-list">
+      <div className={`nav-list${listOpen ? ' open' : ''}`}>
         {error && <p className="error small">{error}</p>}
         <div className="nav-list-head">
           <h4>{t(`nav.${current}`)}</h4>
           {isCards(current) && cardActions(current)}
+          <button
+            className="btn ghost icon phone-only nav-list-toggle"
+            aria-expanded={listOpen}
+            title={t(listOpen ? 'nav.list.hide' : 'nav.list.show')}
+            aria-label={t(listOpen ? 'nav.list.hide' : 'nav.list.show')}
+            onClick={() => setListOpen(!listOpen)}
+          >
+            <FoldMark open={listOpen} />
+          </button>
         </div>
-        <nav>{body[current]}</nav>
+        <nav
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest('.chapter-link')) setListOpen(false)
+          }}
+        >
+          {body[current]}
+        </nav>
       </div>
       {adding && (
         <AddCardDialog
