@@ -2,7 +2,6 @@
 its raw key (`illustration_plan`)."""
 
 import re
-from pathlib import Path
 
 from app.config import BACKEND_DIR
 
