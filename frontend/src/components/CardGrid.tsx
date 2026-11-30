@@ -11,7 +11,7 @@ export interface Tile {
   meta?: string
   /** A picture behind the text, dimmed so the text stays readable. */
   cover?: string
-  /** Before the title: a star for a vivid scene, a question mark for a doubtful card. */
+  /** Before the title: the owner's star on a scene, a question mark for a doubtful card. */
   mark?: ReactNode
   /** After the meta line: a stale dot, a "has prompt" tick. */
   extra?: ReactNode

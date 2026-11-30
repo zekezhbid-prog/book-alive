@@ -19,10 +19,8 @@ import { RefThumbs } from '../components/DrawDialog'
 import { ReferenceChat } from '../components/ReferenceChat'
 import SceneExport from '../components/SceneExport'
 import { SceneDialog } from '../components/SceneDialog'
-import { marked } from '../marked'
+import SceneEdit from '../components/SceneEdit'
 import { useCardClose } from '../spots'
-import { AutoTextarea } from '../components/AutoTextarea'
-import { MicButton } from '../components/MicButton'
 import ProjectHeader from '../components/ProjectHeader'
 import ProjectNav from '../components/ProjectNav'
 import DescriptionEditor from '../components/DescriptionEditor'
@@ -31,7 +29,7 @@ import { saveView, useView } from '../view'
 import { ask, askDelete } from '../dialogs'
 import { ProposalList } from '../components/SceneProposals'
 import AiNotice, { useTextModelReady } from '../components/AiNotice'
-import { CheckIcon, DownloadIcon, GoldSparklesSymbol, GoldPlusSymbol, PencilIcon, PlusIcon, RefreshIcon, SparklesIcon, TrashIcon, UploadIcon } from '../components/icons'
+import { DownloadIcon, GoldSparklesSymbol, GoldPlusSymbol, PencilIcon, PlusIcon, RefreshIcon, StarIcon, TrashIcon, UploadIcon } from '../components/icons'
 import FoldHead from '../components/FoldHead'
 import IconButton from '../components/IconButton'
 
@@ -152,6 +150,8 @@ export default function Scenes() {
                   loadList()
                 }}
                 onDelete={remove}
+                others={(list ?? []).filter((s) => s.chapter_id === scene.chapter_id)}
+                onGrouped={loadList}
               />
             )}
           </div>
@@ -181,8 +181,8 @@ function sceneTile(item: SceneBrief, t: Translate): Tile {
     text: item.summary,
     meta: item.chapter_title || t('book.untitled'),
     cover: item.cover,
-    mark: item.vivid ? (
-      <span className="vivid" title={t('scenes.vivid')}>
+    mark: item.starred ? (
+      <span className="vivid" title={t('scenes.starred')}>
         ★{' '}
       </span>
     ) : undefined,
@@ -217,7 +217,7 @@ function episodeTiles(
       text: item.episode_summary || scenes.map((s) => s.title).join(' · '),
       meta: `${item.chapter_title || t('book.untitled')} · ${t('episode.scenes', { n: scenes.length })}`,
       cover: scenes.find((s) => s.cover)?.cover,
-      mark: scenes.some((s) => s.vivid) ? <span className="vivid">★ </span> : undefined,
+      mark: scenes.some((s) => s.starred) ? <span className="vivid">★ </span> : undefined,
       extra: scenes.every((s) => s.has_prompt) ? <span className="has-prompt">✓</span> : undefined,
     })
   })
@@ -301,67 +301,19 @@ interface TextsProps {
   writing: boolean
   aiReady: boolean
   onChange: (scene: Scene) => void
-  /** "Add to the description" for an illustrator: the scene's dialogue makes the offer for
-   *  the whole scene or for one block (`sub`, -1 is the whole scene). */
-  onEnrich?: (sub: number) => void
-  /** "Merge" beside "Add more" (owner's notes 29.11, item 83): only in an episode of several
-   *  scenes; it opens the episode with the scenes to tick. */
-  onMerge?: () => void
+  /** The scenes of the chapter, for "Merge with other scenes" (item 124). */
+  others: SceneBrief[]
+  onGrouped: () => void
 }
 
-/** Two folds like a card's sections: the scene as written for the screen, and the book's
- *  own text. The scene's text is a row of blocks "Scene N" like a screenplay (owner's notes
- *  28.11, items 67, 68), each with its own "Add more"; "Rebuild" writes them anew from the
- *  book. "Add more" suggests what fits but the book does not say; it is shown marked and
- *  saved only by "Apply" (owner's notes 25.11). */
-function SceneTexts({ scene, writing, aiReady, onChange, onEnrich, onMerge }: TextsProps) {
+/** Two folds like a card's sections: the book's own text, and the scene as written for the
+ *  screen (owner's notes 28.11, items 67, 68). Beside the scene's text one pencil opens the
+ *  window that rebuilds, adds to or merges it (owner's notes 30.11, item 124). */
+function SceneTexts({ scene, writing, aiReady, onChange, others, onGrouped }: TextsProps) {
   const { t } = useI18n()
   const [open, setOpen] = useState({ scene: true, book: false })
-  // The block "Add more" works on in the window; -1 is the whole scene.
-  const [enriching, setEnriching] = useState<number | null>(null)
-  const [rebuilding, setRebuilding] = useState(false)
-  const [error, setError] = useState('')
+  const [editing, setEditing] = useState(false)
   const subs = scene.subscenes
-  const rebuild = async () => {
-    if ((subs.length || scene.summary.trim()) && !(await ask(t('scene.text.rebuild.confirm')))) return
-    setRebuilding(true)
-    setError('')
-    try {
-      onChange(await api.rebuildScene(scene.id))
-      setOpen((now) => ({ ...now, scene: true }))
-    } catch (e) {
-      setError(errorText(t, e))
-    }
-    setRebuilding(false)
-  }
-  const enrichButton = (sub: number) =>
-    writing ? (
-      <button
-        className="btn ghost small"
-        disabled={!aiReady || rebuilding}
-        title={t('scene.enrich.hint')}
-        onClick={() => setEnriching(sub)}
-      >
-        <SparklesIcon />
-        {t('scene.enrich')}
-      </button>
-    ) : (
-      onEnrich && (
-        <button
-          className="quick-reply"
-          disabled={!aiReady || rebuilding}
-          title={t('scene.enrich.hint')}
-          onClick={() => onEnrich(sub)}
-        >
-          {t(sub >= 0 ? 'scene.enrich' : 'scene.chat.enrich')}
-        </button>
-      )
-    )
-  const mergeButton = onMerge && (
-    <button className="quick-reply" title={t('scene.merge.hint')} onClick={onMerge}>
-      {t('scene.merge')}
-    </button>
-  )
   return (
     <div className="stack scene-texts">
       {/* The book's own text first, the scene's text under it (owner's notes 28.11, item 50). */}
@@ -382,29 +334,24 @@ function SceneTexts({ scene, writing, aiReady, onChange, onEnrich, onMerge }: Te
         open={open.scene}
         onToggle={() => setOpen((now) => ({ ...now, scene: !now.scene }))}
       >
-        {/* "Rebuild": the blocks written anew from the book (item 67), two arrows (item 39). */}
-        <IconButton
-          label={t('scene.text.rebuild')} small
-          disabled={!aiReady || rebuilding}
-          onClick={() => void rebuild()}
-        >
-          <RefreshIcon />
+        <IconButton label={t('scene.edit')} small onClick={() => setEditing(true)}>
+          <PencilIcon />
         </IconButton>
       </FoldHead>
-      {enriching !== null && (
-        <EnrichDialog
+      {editing && (
+        <SceneEdit
           scene={scene}
-          sub={enriching}
-          onApplied={(next) => {
+          chapterScenes={others}
+          aiReady={aiReady}
+          onChange={(next) => {
             onChange(next)
             setOpen((now) => ({ ...now, scene: true }))
           }}
-          onClose={() => setEnriching(null)}
+          onGrouped={onGrouped}
+          onClose={() => setEditing(false)}
         />
       )}
-      {rebuilding && <p className="muted small">{t('scene.text.rebuild.busy')}</p>}
-      {error && <p className="error small">{error}</p>}
-      {open.scene && !rebuilding && (
+      {open.scene && (
         <>
           {subs.length > 0 ? (
             <div className="stack subscenes">
@@ -433,10 +380,6 @@ function SceneTexts({ scene, writing, aiReady, onChange, onEnrich, onMerge }: Te
                       </p>
                     ))}
                     {sub.goal && <p className="small muted">{sub.goal}</p>}
-                    <div className="row">
-                      {enrichButton(n)}
-                      {n === subs.length - 1 && mergeButton}
-                    </div>
                   </div>
                 </div>
               ))}
@@ -455,116 +398,10 @@ function SceneTexts({ scene, writing, aiReady, onChange, onEnrich, onMerge }: Te
               ) : (
                 <p className="faint small">{t('scene.description.empty')}</p>
               )}
-              {/* "Add to the description" sits at the end of the open scene text, not on its
-                  heading (items 34, 35, 43, 50); for an illustrator the offer comes in the dialogue. */}
-              <div className="row">
-                {enrichButton(-1)}
-                {mergeButton}
-              </div>
             </>
           )}
         </>
       )}
-    </div>
-  )
-}
-
-/** "Add more" in a window of its own: the author's wishes (typed or spoken, may be empty),
- *  then the progress and the result in the same place; "Apply" saves it to the scene,
- *  "Cancel" leaves the scene as it was (owner's notes 26.11). */
-function EnrichDialog({
-  scene,
-  sub,
-  onApplied,
-  onClose,
-}: {
-  scene: Scene
-  /** A block's number: only its action is enriched; -1 is the whole scene. */
-  sub: number
-  onApplied: (scene: Scene) => void
-  onClose: () => void
-}) {
-  const { t } = useI18n()
-  const [wishes, setWishes] = useState('')
-  const [offer, setOffer] = useState<{ text: string; added: string[]; why: string } | null>(null)
-  const [busy, setBusy] = useState<'' | 'enrich' | 'apply'>('')
-  const [error, setError] = useState('')
-  const enrich = async () => {
-    setBusy('enrich')
-    setError('')
-    try {
-      setOffer(await api.enrichScene(scene.id, wishes.trim(), sub))
-    } catch (e) {
-      setError(errorText(t, e))
-    }
-    setBusy('')
-  }
-  const apply = async () => {
-    if (!offer) return
-    setBusy('apply')
-    setError('')
-    try {
-      onApplied(
-        await (sub >= 0
-          ? api.saveSubscene(scene.id, sub, offer.text)
-          : api.saveSceneSummary(scene.id, offer.text)),
-      )
-      onClose()
-    } catch (e) {
-      setError(errorText(t, e))
-      setBusy('')
-    }
-  }
-  return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="dialog stack enrich-dialog">
-        <div className="row">
-          <h2 className="grow">{t('scene.enrich.title')}</h2>
-          <IconButton label={t('app.close')} small disabled={busy !== ''} onClick={onClose}>
-            ✕
-          </IconButton>
-        </div>
-        <p className="muted small">{t('scene.enrich.hint')}</p>
-        <div className="row">
-          <AutoTextarea
-            className="input grow"
-            value={wishes}
-            maxLength={2000}
-            placeholder={t('scene.enrich.wishes')}
-            disabled={busy !== ''}
-            onChange={(e) => setWishes(e.target.value)}
-          />
-          <MicButton
-            disabled={busy !== ''}
-            onText={(spoken) => setWishes((now) => (now.trim() ? `${now.trim()} ${spoken}` : spoken))}
-            onError={setError}
-          />
-        </div>
-        <div className="row">
-          <button className="btn" disabled={busy !== ''} onClick={enrich}>
-            <SparklesIcon />
-            {busy === 'enrich' ? t('scene.enrich.busy') : t('scene.enrich')}
-          </button>
-        </div>
-        {offer && (
-          <div className="stack enrich-offer">
-            <p className="scene-summary">{marked(offer.text, offer.added)}</p>
-            {offer.why && <p className="muted small">{offer.why}</p>}
-            {!offer.added.length && <p className="faint small">{t('scene.enrich.none')}</p>}
-          </div>
-        )}
-        {error && <p className="error small">{error}</p>}
-        <div className="row">
-          <span className="spacer" />
-          <button className="btn ghost" disabled={busy !== ''} onClick={onClose}>
-            {t('app.cancel')}
-          </button>
-          <button className="btn primary" disabled={busy !== '' || !offer} onClick={apply}>
-            <CheckIcon />
-            {t('generate.face.apply')}
-          </button>
-        </div>
-      </div>
     </div>
   )
 }
@@ -580,19 +417,19 @@ interface ViewProps {
   writing: boolean
   onChange: (scene: Scene) => void
   onDelete: () => void
+  /** The scenes of the scene's chapter (item 124). */
+  others: SceneBrief[]
+  onGrouped: () => void
 }
 
-function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onDelete }: ViewProps) {
+function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onDelete, others, onGrouped }: ViewProps) {
   const { t } = useI18n()
-  const navigate = useNavigate()
   const aiReady = useTextModelReady()
   const [error, setError] = useState('')
   // The picture window over the scene, for a card in it.
   const [adding, setAdding] = useState<{ who: Participant; bases: ImageInfo[]; editId?: string } | null>(null)
   const closeAdding = useCallback(() => setAdding(null), [])
   const [exporting, setExporting] = useState(false)
-  const [enrichAsk, setEnrichAsk] = useState(0)
-  const [enrichSub, setEnrichSub] = useState(-1)
   const [changeAsk, setChangeAsk] = useState(0)
   // "References" and "Prompt for the video" fold like the scene's texts (item 63).
   const [fold, setFold] = useState({ refs: true, prompt: true })
@@ -655,6 +492,14 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
     <>
       <div className="row">
         <h1 className="entity-name grow">{scene.title || t('book.untitled')}</h1>
+        {/* The owner's own star: liked or confirmed (owner's notes 30.11, item 118). */}
+        <IconButton
+          label={t(scene.starred ? 'scenes.star.off' : 'scenes.star.on')} small on={scene.starred}
+          aria-pressed={scene.starred}
+          onClick={() => void api.starScene(scene.id, !scene.starred).then(onChange, (e) => setError(errorText(t, e)))}
+        >
+          <StarIcon on={scene.starred} />
+        </IconButton>
         {/* Saving the scene and deleting it are icons beside the ✕ (owner's notes 26.11). */}
         <IconButton
           label={t('export.button')} small
@@ -697,16 +542,8 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
         writing={writing}
         aiReady={!!aiReady}
         onChange={onChange}
-        onMerge={
-          scene.episode_size > 1
-            ? () => navigate(`/projects/${projectId}/scenes?episode=${scene.episode_id}&merge=1`)
-            : undefined
-        }
-        onEnrich={(sub) => {
-          setEnrichSub(sub)
-          setEnrichAsk((n) => n + 1)
-          setFold((now) => ({ ...now, prompt: true }))
-        }}
+        others={others}
+        onGrouped={onGrouped}
       />
 
       {!writing && (
@@ -825,8 +662,6 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
         projectId={projectId}
         aiReady={aiReady !== false}
         onChange={onChange}
-        enrichAsk={enrichAsk}
-        enrichSub={enrichSub}
         onAddReference={(entityId) => {
           const who = scene.participants.find((p) => p.id === entityId)
           if (who) void addFor(who)

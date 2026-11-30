@@ -101,21 +101,6 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
   const openEpisode = new URLSearchParams(search).get('episode') ?? ''
   const setEpisodeOpen = (id: string, open: boolean) =>
     setEpisodeFold((fold) => new Map(fold).set(id, open))
-  const [showVivid, setShowVivid] = useState(() => {
-    try {
-      return localStorage.getItem('nav:vivid') !== '0'
-    } catch {
-      return true
-    }
-  })
-  const toggleVivid = () => {
-    setShowVivid(!showVivid)
-    try {
-      localStorage.setItem('nav:vivid', showVivid ? '0' : '1')
-    } catch {
-      // The filter still works for this visit.
-    }
-  }
 
   // A card for someone the search has not reached yet, so pictures can be attached now.
   const [adding, setAdding] = useState<EntitySection | null>(null)
@@ -187,16 +172,6 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
     scenes: (
       <>
         {scenes?.length === 0 && <p className="faint small nav-empty">{t('scenes.empty')}</p>}
-        {scenes?.some((s) => s.vivid) && (
-          <button
-            className={`nav-toggle ${showVivid ? 'on' : ''}`}
-            aria-pressed={showVivid}
-            title={t('scenes.vivid.hint')}
-            onClick={toggleVivid}
-          >
-            {t('scenes.vivid.toggle')}
-          </button>
-        )}
         {/* A tree: chapter, then episode, then scene; an episode of one scene is not a
             level of its own, its scene sits right under the chapter (items 69, 70). */}
         {scenes?.map((item, i) => {
@@ -247,17 +222,14 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
               >
                 <span>{grouped ? t('scene.number', { n: item.position + 1 }) : item.title || t('book.untitled')}</span>
                 {item.stale && <span className="dot" title={t('scene.stale')} />}
-                {item.has_prompt && (
-                  <span className="has-prompt" title={t('scenes.has_prompt')}>
-                    ✓
-                  </span>
-                )}
-                {/* The star on the right, so the titles line up on the left (owner's notes, item 42). */}
-                {showVivid && item.vivid && (
-                  <span className="vivid" title={t('scenes.vivid')}>
-                    ★
-                  </span>
-                )}
+                {/* The tick and the owner's star each in a place of its own on the right, so
+                    they never overlap and the titles line up (owner's notes 30.11, item 118). */}
+                <span className="nav-mark has-prompt" title={item.has_prompt ? t('scenes.has_prompt') : undefined}>
+                  {item.has_prompt ? '✓' : ''}
+                </span>
+                <span className="nav-mark starred" title={item.starred ? t('scenes.starred') : undefined}>
+                  {item.starred ? '★' : ''}
+                </span>
               </button>
             </div>
           )

@@ -168,6 +168,17 @@ def scene_text(scene: Scene, chapter: Chapter) -> str:
     return "\n\n".join(paragraphs_of(chapter)[scene.paragraph_from : scene.paragraph_to + 1])
 
 
+def episode_text(session: Session, episode: Episode) -> str:
+    """The book's text from the first paragraph of the episode's scenes to the last one
+    (owner's notes 30.11, item 121)."""
+    chapter = session.get(Chapter, episode.chapter_id)
+    if chapter is None or not episode.scenes:
+        return ""
+    start = min(s.paragraph_from for s in episode.scenes)
+    end = max(s.paragraph_to for s in episode.scenes)
+    return "\n\n".join(paragraphs_of(chapter)[start : end + 1])
+
+
 def _stem(name: str) -> str:
     """Names change their endings in Slavic languages: match on the stem."""
     return re.sub(r"(?<=.{3})[аяоеыиьйуюіaeo]$", "", name.strip().casefold())
@@ -622,6 +633,49 @@ def merge_scenes(session: Session, episode: Episode, scene_ids: list[str]) -> Sc
     session.commit()
     session.expire(episode, ["scenes"])  # the list still holds the deleted ones
     return first
+
+
+def group_scenes(session: Session, scene: Scene, scene_ids: list[str]) -> Episode:
+    """The scene and the ticked scenes of its chapter made one episode (owner's notes 30.11,
+    items 122, 124), no model: each stays a scene of its own, in the chapter's order. The
+    episode of several scenes one of them already had is kept, otherwise a new one is made;
+    episodes left empty go, the others close their gaps."""
+    wanted = {scene.id, *scene_ids}
+    picked = sorted(
+        session.scalars(
+            select(Scene).where(
+                Scene.project_id == scene.project_id,
+                Scene.chapter_id == scene.chapter_id,
+                Scene.id.in_(wanted),
+            )
+        ).all(),
+        key=lambda s: (s.paragraph_from, s.position),
+    )
+    if len(picked) < 2 or len(picked) != len(wanted):
+        raise BadMerge("bad_merge")
+    shared = [s.episode for s in picked if s.episode and len(s.episode.scenes) > 1]
+    target = shared[0] if shared else None
+    if target is None:
+        target = Episode(
+            project_id=scene.project_id, chapter_id=scene.chapter_id, title=picked[0].title
+        )
+        session.add(target)
+    left = {s.episode for s in picked if s.episode and s.episode is not target}
+    for item in picked:
+        item.episode = target
+    session.flush()
+    for episode in left:
+        session.expire(episode, ["scenes"])
+        if not episode.scenes:
+            session.delete(episode)
+        for n, other in enumerate(episode.scenes):
+            other.position = n
+    session.expire(target, ["scenes"])
+    members = sorted(target.scenes, key=lambda s: (s.paragraph_from, s.position))
+    for n, member in enumerate(members):
+        member.position = n
+    session.commit()
+    return target
 
 
 def drop_from_episode(session: Session, scene: Scene) -> None:

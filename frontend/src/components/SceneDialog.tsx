@@ -20,7 +20,7 @@ interface Props {
   /** A missing picture's name: the card's references window over the scene. */
   onAddReference: (entityId: string) => void
   /** Goes up by one each time "Add to the description" is pressed by the scene's text. */
-  enrichAsk: number
+  enrichAsk?: number
   /** The block of the scene text "Add more" was pressed in; -1 is the whole scene. */
   enrichSub?: number
   /** Goes up by one on "Change" by the video prompt's status: the field waits for the change. */
@@ -34,7 +34,7 @@ interface Props {
  * is drawn here with its aspect ratio and fixed by a remark; "Add to the description" offers
  * a fuller description to apply. The lines are kept with the scene.
  */
-export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReference, enrichAsk, enrichSub = -1, changeAsk = 0 }: Props) {
+export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReference, enrichAsk = 0, enrichSub = -1, changeAsk = 0 }: Props) {
   const { t } = useI18n()
   const [text, setText] = useState('')
   const [said, setSaid] = useState('') // the user's words on screen while the model works

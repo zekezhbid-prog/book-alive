@@ -822,3 +822,14 @@ select option { background: #15130f; color: var(--text); }
 .ref-tally { flex: none; min-width: 4.2em; padding-top: 6px; text-align: right; color: var(--faint); font: 13px var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media (max-width: 640px) { .ref-check { width: 44px; height: 44px; } }
 .refs figure { width: 172px; }
+/* 30.11, item 118: the tick and the owner's star have places of their own in a scene's row. */
+.nav-list .chapter-link .nav-mark { flex: none; width: 14px; text-align: center; }
+.nav-list .chapter-link .nav-mark.starred { color: var(--accent); }
+/* 30.11, item 124: the window that edits a scene's text. */
+.scene-edit { max-width: 640px; }
+.scene-edit-option { align-items: flex-start; gap: 10px; cursor: pointer; }
+.scene-edit-option input, .scene-edit-scene input { margin-top: 4px; flex: none; }
+.scene-edit-note { padding-left: 26px; align-items: flex-start; }
+.scene-edit-list { gap: 8px; padding-left: 26px; max-height: 40vh; overflow-y: auto; }
+.scene-edit-scene { align-items: flex-start; gap: 10px; cursor: pointer; }
+.scene-edit-summary { display: block; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

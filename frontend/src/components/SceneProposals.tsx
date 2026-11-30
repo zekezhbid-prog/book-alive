@@ -74,7 +74,6 @@ export function ProposalList({ chapterId, confirm, onPick }: ListProps) {
         <button key={p.number} className="btn ghost proposal-item" onClick={() => onPick(p, data.stale)}>
           <span>
             <b className="proposal-title">{p.title}</b>
-            {p.vivid && <span className="scene-star"> ★</span>}
             {p.scene_id && <span className="small faint"> · {t('scenes.proposals.made')}</span>}
             <br />
             <span className="small proposal-summary">{p.summary}</span>

@@ -444,7 +444,10 @@ class Scene(Base):
     paragraph_to: Mapped[int]  # inclusive
     title: Mapped[str] = mapped_column(String(300), default="")
     summary: Mapped[str] = mapped_column(Text, default="")
+    # The model's old "vivid" mark, kept but no longer shown (owner's notes 30.11, item 118).
     vivid: Mapped[bool] = mapped_column(default=False)
+    # The owner's own star: liked or confirmed (owner's notes 30.11, item 118).
+    starred: Mapped[bool] = mapped_column(default=False)
     origin: Mapped[str] = mapped_column(String(10))  # auto | manual
     entity_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     # The video prompt: only the latest version is kept.

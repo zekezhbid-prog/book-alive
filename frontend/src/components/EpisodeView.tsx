@@ -26,15 +26,16 @@ interface Props {
 }
 
 /**
- * An episode of several scenes (owner's notes 29.11, items 70 to 73): its title and text,
- * the pictures that go with every scene of it, and its scenes as cards the width of the
- * field; a card opens the scene and its own dialogue.
+ * An episode of several scenes (owner's notes 29.11, items 70 to 73; 30.11, item 121): its
+ * title, the pictures that go with every scene of it, its scenes as cards the width of the
+ * field (a card opens the scene and its own dialogue) and the book's text of the episode.
  */
 export default function EpisodeView({ projectId, episodeId, scenes, onClose, onOpenScene, tools, children, startMerging = false, onMerged }: Props) {
   const { t } = useI18n()
   const [episode, setEpisode] = useState<Episode | null>(null)
   const [error, setError] = useState('')
   const [refsOpen, setRefsOpen] = useState(true)
+  const [textOpen, setTextOpen] = useState(false)
   const [picking, setPicking] = useState(false)
   // "Merge" (item 83): neighbouring scenes ticked, then joined without a model.
   const [merging, setMerging] = useState(startMerging)
@@ -97,7 +98,8 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
       </div>
       {first && <p className="muted small">{first.chapter_title || t('book.untitled')}</p>}
       {error && <p className="error small">{error}</p>}
-      {first?.episode_summary && <p className="episode-summary">{first.episode_summary}</p>}
+      {/* No running text of the scenes on top: the episode's references, then its scenes, then
+          its original text folded (owner's notes 30.11, item 121). */}
       <FoldHead
         title={t('episode.refs')}
         open={refsOpen}
@@ -191,6 +193,14 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
           </div>
         ))}
       </div>
+      <FoldHead title={t('scene.text')} open={textOpen} onToggle={() => setTextOpen(!textOpen)} />
+      {textOpen && (
+        <div className="stack scene-book-text">
+          {(episode?.text ?? '').split('\n\n').filter(Boolean).map((paragraph, i) => (
+            <p key={i}>{paragraph}</p>
+          ))}
+        </div>
+      )}
       {children}
       {picking && (
         <PicturePicker

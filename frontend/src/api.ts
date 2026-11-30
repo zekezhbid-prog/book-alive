@@ -565,6 +565,8 @@ export interface SceneBrief {
   title: string
   summary: string
   vivid: boolean
+  /** The owner's own star (owner's notes 30.11, item 118). */
+  starred: boolean
   origin: 'auto' | 'manual'
   stale: boolean
   has_prompt: boolean
@@ -594,6 +596,8 @@ export interface Episode {
   summary: string
   scene_ids: string[]
   references: EpisodeRef[]
+  /** The book's text of the whole episode (owner's notes 30.11, item 121). */
+  text: string
 }
 
 /** Asked before a scene export; everything else comes from the cards. */
@@ -1062,6 +1066,10 @@ export const api = {
     request<Scene>('PUT', `/scenes/${id}/references`, { image_ids: imageIds }),
   /** The scene's cards and pictures brought up to date, no model (owner's notes 30.11, item 125). */
   refreshSceneReferences: (id: string) => request<Scene>('POST', `/scenes/${id}/references/refresh`),
+  /** The owner's own star on a scene (owner's notes 30.11, item 118). */
+  starScene: (id: string, on: boolean) => request<Scene>('PUT', `/scenes/${id}/star`, { on }),
+  /** The scene and the ticked scenes of its chapter made one episode (items 122, 124). */
+  groupScenes: (id: string, sceneIds: string[]) => request<Scene>('POST', `/scenes/${id}/group`, { scene_ids: sceneIds }),
   generateSceneFrame: (id: string, prompt: string, size: ImageSize = '1:1') =>
     request<Scene>('POST', `/scenes/${id}/frame`, { prompt, size }),
   /** Lines said in the scene's dialogue, appended to it. */

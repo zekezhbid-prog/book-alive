@@ -848,3 +848,55 @@ def test_refreshing_references_follows_the_cards_without_a_model(client, session
     fresh = client.post(f"/api/scenes/{made['id']}/references/refresh").json()
     assert [p["name"] for p in fresh["participants"]] == ["Лана"]
     assert [r["image_id"] for r in fresh["references"]] == [look]
+
+
+def _single(session, book, start, end, title):
+    scene = Scene(
+        project_id=book.id,
+        chapter_id=book.mill.id,
+        chapter_hash=book.mill.content_hash,
+        paragraph_from=start,
+        paragraph_to=end,
+        title=title,
+        origin="manual",
+    )
+    service.own_episode(scene)
+    session.add(scene)
+    session.commit()
+    return scene
+
+
+def test_a_scene_is_starred_by_the_user(client, session, book):
+    """Owner's notes 30.11, item 118: the owner's own star, not the model's "vivid" mark."""
+    scene = _single(session, book, 0, 1, "У мельницы")
+    scene.vivid = True
+    session.commit()
+    url = f"/api/scenes/{scene.id}/star"
+    assert client.put(url, json={"on": True}).json()["starred"] is True
+    listed = client.get(f"/api/projects/{book.id}/scenes").json()
+    assert [s["starred"] for s in listed] == [True]
+    assert client.put(url, json={"on": False}).json()["starred"] is False
+    session.expire_all()
+    assert session.get(Scene, scene.id).vivid is True  # the old mark is kept, not shown
+
+
+def test_ticked_scenes_of_a_chapter_become_one_episode(client, session, book):
+    """Owner's notes 30.11, items 122, 124: "Merge with other scenes" puts the ticked scenes
+    of the chapter into one episode, in the chapter's order, no model; their old episodes of
+    one scene go."""
+    first = _single(session, book, 0, 1, "У мельницы")
+    second = _single(session, book, 2, 3, "Ключ")
+    third = _single(session, book, 4, 4, "Дорога")
+    old_episode = second.episode_id
+    url = f"/api/scenes/{third.id}/group"
+    assert client.post(url, json={"scene_ids": []}).status_code == 422
+    grouped = client.post(url, json={"scene_ids": [first.id, second.id]}).json()
+    assert grouped["id"] == third.id and grouped["episode_size"] == 3
+    session.expire_all()
+    scenes = [session.get(Scene, s.id) for s in (first, second, third)]
+    assert len({s.episode_id for s in scenes}) == 1
+    assert [s.position for s in scenes] == [0, 1, 2]
+    assert session.get(Episode, old_episode) is None or old_episode == scenes[0].episode_id
+    # Item 121: the episode's own original text is the whole stretch of its scenes.
+    episode = client.get(f"/api/episodes/{scenes[0].episode_id}").json()
+    assert episode["text"] == MILL

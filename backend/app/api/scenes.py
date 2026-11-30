@@ -31,6 +31,7 @@ class SceneBrief(BaseModel):
     title: str
     summary: str
     vivid: bool
+    starred: bool
     origin: str
     stale: bool
     has_prompt: bool
@@ -58,6 +59,8 @@ class EpisodeOut(BaseModel):
     summary: str
     scene_ids: list[str]
     references: list[EpisodeRefOut]
+    # The book's text of the whole episode (owner's notes 30.11, item 121).
+    text: str = ""
 
 
 class EpisodeReferencesRequest(BaseModel):
@@ -249,6 +252,7 @@ def _brief(scene: Scene, chapter: Chapter | None, cover: str = "") -> SceneBrief
         title=scene.title,
         summary=scene.summary,
         vivid=scene.vivid,
+        starred=scene.starred,
         origin=scene.origin,
         # The paragraph numbers were counted in a text that has since changed.
         stale=chapter is None or chapter.content_hash != scene.chapter_hash,
@@ -385,6 +389,7 @@ def _episode_out(session: SessionDep, episode: Episode) -> EpisodeOut:
         title=episode.title,
         summary=episode.summary,
         scene_ids=[s.id for s in episode.scenes],
+        text=service.episode_text(session, episode),
         references=_episode_refs(session, project, episode),
     )
 
@@ -405,6 +410,32 @@ def merge_scenes(episode_id: str, body: MergeRequest, session: SessionDep) -> Sc
         raise HTTPException(422, str(exc)) from exc
     chapter = session.get(Chapter, scene.chapter_id)
     return _full(session, scene, chapter, session.get(Project, scene.project_id))
+
+
+class StarRequest(BaseModel):
+    on: bool
+
+
+@router.put("/scenes/{scene_id}/star")
+def star_scene(scene_id: str, body: StarRequest, session: SessionDep) -> SceneOut:
+    """The owner's own star on a scene (owner's notes 30.11, item 118)."""
+    scene, chapter, project = _scene(session, scene_id)
+    scene.starred = body.on
+    session.commit()
+    return _full(session, scene, chapter, project)
+
+
+@router.post("/scenes/{scene_id}/group")
+def group_scenes(scene_id: str, body: MergeRequest, session: SessionDep) -> SceneOut:
+    """The scene and the ticked scenes of its chapter made one episode, no model (owner's
+    notes 30.11, items 122, 124)."""
+    scene, chapter, project = _scene(session, scene_id)
+    try:
+        service.group_scenes(session, scene, body.scene_ids)
+    except service.BadMerge as exc:
+        raise HTTPException(422, str(exc)) from exc
+    session.refresh(scene)
+    return _full(session, scene, chapter, project)
 
 
 @router.get("/episodes/{episode_id}/archive")
