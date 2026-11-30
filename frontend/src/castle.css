@@ -791,3 +791,22 @@ select option { background: #15130f; color: var(--text); }
 @media (max-width: 900px) { .btn.icon-btn.row-action { width: 40px; height: 40px; min-width: 40px; } }
 /* Text buttons that delete (a project, a connection, a picture) go gold the same way. */
 .btn.danger:hover:not(:disabled), .btn.danger:focus-visible { color: #1a0f04; background: var(--gold); border-color: rgba(150, 90, 5, 0.6); }
+
+/* Owner's notes 30.11, item 119: the scene tree, one indent step a level. Chapter at the
+   edge; its episodes and single scenes a step in; the scenes of an episode a step further. */
+.nav-list { --tree-fold: 22px; --tree-step: 20px; }
+.nav-list .nav-episode { padding-left: var(--tree-step); }
+.nav-list .nav-episode-fold { width: var(--tree-fold); min-width: var(--tree-fold); }
+.nav-list .nav-episode .chapter-link { padding-left: 6px; }
+.nav-list .chapter-link.nav-in-chapter { padding-left: calc(var(--tree-step) + var(--tree-fold) + 6px); }
+.nav-list .chapter-link.nav-in-episode { padding-left: calc(2 * var(--tree-step) + var(--tree-fold) + 6px); }
+@media (max-width: 640px) { .nav-list { --tree-fold: 44px; --tree-step: 16px; } }
+/* 30.11, item 120: the scene's text like the original text, no frame. */
+.subscene { border: 0; padding: 0; background: none; }
+.subscene-title { margin: 0; }
+.subscene-body { margin-top: 0; }
+/* 30.11, item 130: the "in question" toggle a size larger. */
+.btn.icon-btn.uncertain-toggle > svg { width: 22px; height: 22px; }
+/* 30.11, item 107: an empty section of the list says so and how cards appear. */
+.nav-empty p { margin: 0 0 6px; }
+.nav-empty p:first-child { color: var(--muted); }

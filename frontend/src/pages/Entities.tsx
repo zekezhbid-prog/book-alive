@@ -28,11 +28,11 @@ import {
   PencilIcon,
   RefreshIcon,
   TrashIcon,
-  CheckIcon,
   QuestionIcon,
 } from '../components/icons'
 import { errorText, useI18n, type MessageKey, type Translate } from '../i18n'
 import { useView } from '../view'
+import { useCardClose } from '../spots'
 import { ask, askDelete } from '../dialogs'
 import SelectAll from '../components/SelectAll'
 import IconButton from '../components/IconButton'
@@ -46,6 +46,7 @@ export default function Entities({ kind }: { kind: EntityKind }) {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const section = sectionOf(kind)
+  const closeCard = useCardClose(`/projects/${projectId}/${section}/${entityId}`, `/projects/${projectId}/${section}`)
   // The last answers are shown at once (no blink when switching tabs), then refreshed.
   const [project, setProject] = useState<Project | null>(() => peek.project(projectId) ?? null)
   const [list, setList] = useState<EntityBrief[] | null>(() => peek.entities(projectId, kind) ?? null)
@@ -321,7 +322,7 @@ export default function Entities({ kind }: { kind: EntityKind }) {
             )}
             {entity && entity.id === entityId && (
               <Card
-                onClose={() => navigate(`/projects/${projectId}/${section}`)}
+                onClose={closeCard}
                 entity={entity}
                 projectId={projectId}
                 onChanged={(next) => {
@@ -454,10 +455,11 @@ function Card({ onClose, onDelete, onRebuild, onUncertain, entity, projectId, on
           <h1 className="entity-name grow">{entity.name}</h1>
           <IconButton
             label={t(entity.uncertain ? 'entities.confirm' : 'entities.doubt')}
+            className="uncertain-toggle"
             aria-pressed={Boolean(entity.uncertain)}
             onClick={() => onUncertain(!entity.uncertain)}
           >
-            {entity.uncertain ? <CheckIcon /> : <QuestionIcon />}
+            <QuestionIcon filled={Boolean(entity.uncertain)} />
           </IconButton>
           <IconButton
             label={t('improve.button')}

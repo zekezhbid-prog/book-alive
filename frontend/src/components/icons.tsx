@@ -455,11 +455,15 @@ export function LockIcon({ open }: { open?: boolean }) {
   )
 }
 
-export function QuestionIcon() {
+/** A question mark in a circle; `filled` is the doubtful card's mark (owner's notes 30.11, item 130). */
+export function QuestionIcon({ filled }: { filled?: boolean }) {
   return (
     <svg {...stroke}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M9.5 9a2.5 2.5 0 0 1 4.9.7c0 1.7-2.4 2.3-2.4 3.8M12 17h.01" />
+      <circle cx="12" cy="12" r="9" fill={filled ? 'currentColor' : 'none'} />
+      <path
+        d="M9.5 9a2.5 2.5 0 0 1 4.9.7c0 1.7-2.4 2.3-2.4 3.8M12 17h.01"
+        stroke={filled ? '#1a0f04' : 'currentColor'}
+      />
     </svg>
   )
 }

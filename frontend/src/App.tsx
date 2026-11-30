@@ -1,5 +1,6 @@
 import { Component, type ReactNode, useEffect, useState, type FormEvent } from 'react'
 import { Link, Route, Routes, useLocation } from 'react-router-dom'
+import { useSpotMemory } from './spots'
 import { api, type SessionInfo } from './api'
 import { errorText, LANGS, useI18n, type Lang } from './i18n'
 import AccountMenu from './components/AccountMenu'
@@ -44,6 +45,7 @@ export default function App() {
   // A hosted instance has accounts (e-mail and password); locally there is no login.
   const [session, setSession] = useState<SessionInfo | null>(null)
   const { pathname } = useLocation()
+  useSpotMemory()
 
   useEffect(() => {
     api.session().then(setSession, () => setSession({ accounts: false, authenticated: true, email: '', is_admin: true }))

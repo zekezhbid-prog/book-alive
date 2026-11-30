@@ -143,7 +143,7 @@ export default function ChapterReader({
         <IconButton
           label={privateLabel} small on={chapter.private}
           onClick={togglePrivate}
-          title={`${privateLabel}. ${t('chapter.private.hint')}`}
+          title={t(chapter.private ? 'chapter.private.do_open' : 'chapter.private.do_close')}
           aria-pressed={chapter.private}
         >
           <LockIcon open={!chapter.private} />
@@ -173,7 +173,7 @@ export default function ChapterReader({
       {picked && (
         // onMouseDown: a click would clear the selection before it is read.
         <button className="btn primary floating" onMouseDown={(e) => e.preventDefault()} onClick={markScene}>
-          {t('scenes.mark', { from: picked[0] + 1, to: picked[1] + 1 })}
+          {t('scenes.mark')}
         </button>
       )}
       {splitting && (

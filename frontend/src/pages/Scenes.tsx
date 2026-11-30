@@ -20,6 +20,7 @@ import { ReferenceChat } from '../components/ReferenceChat'
 import SceneExport from '../components/SceneExport'
 import { SceneDialog } from '../components/SceneDialog'
 import { marked } from '../marked'
+import { useCardClose } from '../spots'
 import { zoomLink } from '../components/Lightbox'
 import { AutoTextarea } from '../components/AutoTextarea'
 import { MicButton } from '../components/MicButton'
@@ -49,6 +50,12 @@ export default function Scenes() {
   const [project, setProject] = useState<Project | null>(() => peek.project(projectId) ?? null)
   const [list, setList] = useState<SceneBrief[] | null>(() => peek.scenes(projectId) ?? null)
   const [scene, setScene] = useState<Scene | null>(() => (sceneId && peek.scene(sceneId)) || null)
+  // ✕ of a scene or an episode: back to where it was opened from (owner's notes 30.11, item 113).
+  const closeScene = useCardClose(
+    `/projects/${projectId}/scenes/${sceneId}`,
+    scene && scene.episode_size > 1 ? `/projects/${projectId}/scenes?episode=${scene.episode_id}` : `/projects/${projectId}/scenes`,
+  )
+  const closeEpisode = useCardClose(`/projects/${projectId}/scenes?episode=${episodeId}`, `/projects/${projectId}/scenes`)
   const [error, setError] = useState('')
   const [splitting, setSplitting] = useState(false)
   const view = useView({ id: projectId, mode: project?.mode ?? 'reader' })
@@ -128,19 +135,13 @@ export default function Scenes() {
                   navigate(`/projects/${projectId}/scenes/${id}`)
                 }}
                 scenes={list.filter((s) => s.episode_id === episodeId)}
-                onClose={() => navigate(`/projects/${projectId}/scenes`)}
+                onClose={closeEpisode}
                 onOpenScene={(id) => navigate(`/projects/${projectId}/scenes/${id}`)}
               />
             )}
             {scene && sceneId && (
               <SceneView
-                onClose={() =>
-                  navigate(
-                    scene.episode_size > 1
-                      ? `/projects/${projectId}/scenes?episode=${scene.episode_id}`
-                      : `/projects/${projectId}/scenes`,
-                  )
-                }
+                onClose={closeScene}
                 key={scene.id}
                 projectId={projectId}
                 scene={scene}
@@ -409,11 +410,15 @@ function SceneTexts({ scene, writing, aiReady, onChange, onEnrich, onMerge }: Te
           {subs.length > 0 ? (
             <div className="stack subscenes">
               {subs.map((sub, n) => (
-                <details key={n} className="subscene" open>
-                  <summary>
-                    <span className="subscene-number">{t('scene.subscene', { n: n + 1 })}</span>
-                    {sub.heading && <span className="subscene-heading"> · {sub.heading}</span>}
-                  </summary>
+                // Straight away, no frame and no fold of its own (owner's notes 30.11, item
+                // 120); a number only when the scene is written as several blocks.
+                <div key={n} className="subscene">
+                  {subs.length > 1 && (
+                    <p className="subscene-title">
+                      <span className="subscene-number">{t('scene.subscene', { n: n + 1 })}</span>
+                      {sub.heading && <span className="subscene-heading"> · {sub.heading}</span>}
+                    </p>
+                  )}
                   <div className="stack subscene-body">
                     {sub.cast.length > 0 && <p className="small faint">{sub.cast.join(', ')}</p>}
                     {sub.action && <p className="scene-summary">{sub.action}</p>}
@@ -434,7 +439,7 @@ function SceneTexts({ scene, writing, aiReady, onChange, onEnrich, onMerge }: Te
                       {n === subs.length - 1 && mergeButton}
                     </div>
                   </div>
-                </details>
+                </div>
               ))}
             </div>
           ) : (

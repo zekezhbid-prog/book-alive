@@ -94,16 +94,13 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
   // On a phone the list is a drop-down under its heading, the page right below it (design
   // review 29.11, item 86); a pick closes it.
   const [listOpen, setListOpen] = useState(false)
-  // Episodes of several scenes opened in the tree (owner's notes 29.11, item 69); the one
-  // with the open scene or the open episode is open anyway.
-  const [openEpisodes, setOpenEpisodes] = useState<Set<string>>(new Set())
+  // Episodes of several scenes, folded by default (owner's notes 30.11, item 119): the one
+  // with the open scene or the open episode starts open, and the arrow of an episode always
+  // opens or folds just that episode, whatever is open on the page.
+  const [episodeFold, setEpisodeFold] = useState<Map<string, boolean>>(new Map())
   const openEpisode = new URLSearchParams(search).get('episode') ?? ''
-  const toggleEpisode = (id: string) =>
-    setOpenEpisodes((open) => {
-      const next = new Set(open)
-      if (!next.delete(id)) next.add(id)
-      return next
-    })
+  const setEpisodeOpen = (id: string, open: boolean) =>
+    setEpisodeFold((fold) => new Map(fold).set(id, open))
   const [showVivid, setShowVivid] = useState(() => {
     try {
       return localStorage.getItem('nav:vivid') !== '0'
@@ -206,9 +203,8 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
           const grouped = item.episode_size > 1
           const folded = foldedChapters.has(item.chapter_id)
           const episodeOpen =
-            openEpisodes.has(item.episode_id) ||
-            openEpisode === item.episode_id ||
-            scenes.some((s) => s.episode_id === item.episode_id && s.id === sceneId)
+            episodeFold.get(item.episode_id) ??
+            (openEpisode === item.episode_id || scenes.some((s) => s.episode_id === item.episode_id && s.id === sceneId))
           return (
             <div key={item.id}>
               {item.chapter_id !== scenes[i - 1]?.chapter_id && (
@@ -228,14 +224,14 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
                     aria-expanded={episodeOpen}
                     title={t(episodeOpen ? 'episode.fold' : 'episode.unfold')}
                     aria-label={t(episodeOpen ? 'episode.fold' : 'episode.unfold')}
-                    onClick={() => toggleEpisode(item.episode_id)}
+                    onClick={() => setEpisodeOpen(item.episode_id, !episodeOpen)}
                   >
                     {episodeOpen ? '▾' : '▸'}
                   </button>
                   <button
                     className={`chapter-link entity-link grow ${openEpisode === item.episode_id && !sceneId ? 'active' : ''}`}
                     onClick={() => {
-                      setOpenEpisodes((open) => new Set(open).add(item.episode_id))
+                      setEpisodeOpen(item.episode_id, true)
                       navigate(`${base}/scenes?episode=${item.episode_id}`)
                     }}
                   >
@@ -245,7 +241,7 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
                 </div>
               )}
               <button
-                className={`chapter-link entity-link ${grouped ? 'nav-in-episode' : ''} ${item.id === sceneId ? 'active' : ''}`}
+                className={`chapter-link entity-link ${grouped ? 'nav-in-episode' : 'nav-in-chapter'} ${item.id === sceneId ? 'active' : ''}`}
                 hidden={folded || (grouped && !episodeOpen)}
                 onClick={() => navigate(`${base}/scenes/${item.id}`)}
               >
@@ -289,6 +285,13 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
     const doubtful = list?.filter((item) => item.uncertain) ?? []
     return (
       <>
+        {/* 30.11, item 107: an empty section says so and how cards appear. */}
+        {list?.length === 0 && (
+          <div className="nav-empty">
+            <p className="faint small">{t(`nav.empty.${section}`)}</p>
+            <p className="faint small">{t('nav.empty.hint')}</p>
+          </div>
+        )}
         {list?.filter((item) => !item.uncertain).map(link)}
         {/* No proper name or a group: probably someone already known, waiting for a merge. */}
         {doubtful.length > 0 && (
