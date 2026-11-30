@@ -505,7 +505,7 @@ function ModelPicker({
             )}
             {visible.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.name === m.id ? m.id : `${m.name} (${m.id})`}
+                {m.name || m.id}
                 {m.free ? ` · ${t("settings.free")}` : ""}
               </option>
             ))}

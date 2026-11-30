@@ -1034,3 +1034,35 @@ def test_a_place_with_nothing_about_its_looks_gets_no_card(session, project):
     names = {e.name for e in session.query(Entity).filter_by(project_id=project.id)}
     assert names == {"Мельница", "Покой", "Лана"}
     assert {e.name for e in left} == names
+
+
+def test_a_name_said_twice_at_the_start_of_a_description_is_said_once(client, session, project):
+    """Design review 29.11, item 99: "Mill Mill - an old mill" in a place's description; the
+    model repeated the name line it was given. Shown once, and written once from now on."""
+    assert (
+        analysis.without_echoed_name("Mill Mill — an old mill.", ["Mill"]) == "Mill — an old mill."
+    )
+    assert (
+        analysis.without_echoed_name("Мельница\nМельница, старая.", ["Мельница"])
+        == "Мельница, старая."
+    )
+    assert (
+        analysis.without_echoed_name("Mill stands on the hill.", ["Mill"])
+        == "Mill stands on the hill."
+    )
+    assert analysis.without_echoed_name("Old Mill Mill.", ["Mill"]) == "Old Mill Mill."
+    mill = Entity(project_id=project.id, kind="location", name="Mill", summary="Mill Mill — old.")
+    session.add(mill)
+    session.commit()
+    url = f"/api/projects/{project.id}/entities"
+    assert client.get(url, params={"kind": "location"}).json()[0]["blurb"] == "Mill — old."
+    assert client.get(f"/api/entities/{mill.id}").json()["summary"] == "Mill — old."
+
+    class Echo:
+        def invoke_json(self, operation, messages, schema):
+            return schema.model_validate({"texts": [{"number": 1, "text": "Mill\nMill — old."}]})
+
+    mill.summary = "Mill — old."
+    session.commit()
+    analysis.keep_general(session, Echo(), [mill], "location")
+    assert mill.summary == "Mill — old."

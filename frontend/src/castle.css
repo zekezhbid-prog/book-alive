@@ -756,3 +756,18 @@ select option { background: #15130f; color: var(--text); }
 .file-pick-input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 .file-pick:hover .file-pick-button { border-color: var(--accent); color: var(--accent); }
 .file-pick-input:focus-visible + .file-pick-button { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Design review 29.11, item 101: small things. */
+/* Editing a description does not change its letters. */
+.summary-edit { font-family: inherit; font-size: inherit; line-height: 1.6; }
+/* The "vivid scenes" chip a size larger. */
+.nav-toggle { font-size: 13px; padding: 5px 12px; min-height: 30px; }
+/* "Create new": no sigil under the caption. */
+.tile.tile-new, .tile.tile-new:hover { background: var(--corners), var(--surface-stone-deep); }
+/* Moving with Tab shows a gold ring. */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The sign-in fields a little lighter; a "Sign in" not ready yet still reads as a button. */
+.login .input { background: rgba(255, 244, 220, 0.06); }
+.login .btn.primary:disabled { color: var(--muted); box-shadow: inset 0 0 0 1px rgba(220, 184, 102, 0.45); }
+/* The page's cross is the site's icon in a 44 px square. */
+.page-close { min-width: 44px; min-height: 44px; }

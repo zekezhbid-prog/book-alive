@@ -849,7 +849,7 @@ function EditableText({
       {!open && draft === null ? null : draft !== null ? (
         <>
           <textarea
-            className="input prompt"
+            className="input prompt summary-edit"
             rows={7}
             maxLength={6000}
             autoFocus

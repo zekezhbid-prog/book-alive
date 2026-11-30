@@ -428,7 +428,10 @@ def list_entities(project_id: str, kind: str, session: SessionDep) -> list[Entit
             facts=sum(f.category != analysis.FACT_MENTION for f in e.facts),
             stale=any(hashes.get(f.chapter_id) != f.chapter_hash for f in e.facts),
             uncertain=e.uncertain,
-            blurb=_blurb(e.description.strip() or e.summary),
+            blurb=_blurb(
+                e.description.strip()
+                or analysis.without_echoed_name(e.summary, [e.name, *e.aliases])
+            ),
             first_chapter=first_chapter(e),
             cover=_cover(e.images, current_style),
         )
@@ -542,7 +545,8 @@ def get_entity(entity_id: str, session: SessionDep) -> EntityOut:
         name=entity.name,
         aliases=entity.aliases,
         description=entity.description,
-        summary=entity.summary,
+        # Older descriptions may still say the name twice at the start (item 99).
+        summary=analysis.without_echoed_name(entity.summary, [entity.name, *entity.aliases]),
         appearance=entity.appearance,
         appearance_own=entity.appearance_own,
         temper=entity.temper,

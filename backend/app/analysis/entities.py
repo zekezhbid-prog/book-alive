@@ -863,6 +863,18 @@ def summarize_cards(
     describe_temper(session, model, cards, run)
 
 
+def without_echoed_name(text: str, names: list[str]) -> str:
+    """A description that starts with the card's name twice ("Mill Mill - ...", or the name
+    line it was given and then the name again) keeps the second one (design review 29.11,
+    item 99). One name at the start is the description's own and stays."""
+    for name in filter(None, (n.strip() for n in names)):
+        word = re.escape(name)
+        echo = re.match(rf"\s*{word}[\s.:,;—-]*(?={word}(?!\w))", text, re.IGNORECASE)
+        if echo:
+            return text[echo.end() :]
+    return text
+
+
 def write_summaries(
     session: Session,
     model: TextModel,
@@ -887,7 +899,7 @@ def write_summaries(
                 continue
             card = batch[item.number - 1]
             if item.text.strip():
-                card.summary = item.text.strip()
+                card.summary = without_echoed_name(item.text.strip(), [card.name, *card.aliases])
         session.commit()
 
 
@@ -923,7 +935,7 @@ def keep_general(
             if not 1 <= item.number <= len(batch):
                 continue
             card = batch[item.number - 1]
-            text = item.text.strip()
+            text = without_echoed_name(item.text.strip(), [card.name, *card.aliases])
             if text and len(text) <= len(card.summary.strip()) * 1.1:
                 card.summary = text
         session.commit()
