@@ -193,6 +193,8 @@ def ask(illustration_id: str, body: AskRequest, session: SessionDep) -> Illustra
 
 
 class DrawIn(BaseModel):
+    # Another drawing model of the connection, picked in the dialogue (item 114).
+    image_model: str = Field(default="", max_length=300)
     # A key of SIZES, chosen in the dialogue's field (owner's notes 27.11, item 30);
     # empty means square.
     size: str = ""
@@ -233,7 +235,7 @@ def draw(illustration_id: str, session: SessionDep, body: DrawIn | None = None) 
     if not style_prompt(project):
         raise HTTPException(409, "style_not_chosen")
     try:
-        model = ImageModel(session, project.id)
+        model = ImageModel(session, project.id, model_name=body.image_model)
     except ImageModelNotConfigured as exc:
         raise HTTPException(409, str(exc)) from exc
     if last.get("template"):

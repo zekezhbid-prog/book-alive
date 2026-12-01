@@ -15,7 +15,8 @@ import { StyleSettings } from "./Style";
 
 // The sections of Settings, in their order. "Style" belongs to a project and shows only
 // when Settings are opened from one (owner's notes 28.11, items 54 and 57).
-const TABS = ["general", "images", "style", "connections"] as const;
+// "Images" holds the style too (owner's notes 30.11, item 116).
+const TABS = ["general", "images", "connections"] as const;
 type Tab = (typeof TABS)[number];
 
 // Each language by its own name, so the reader finds theirs whatever is chosen now.
@@ -25,7 +26,13 @@ const LANG_NAMES: Record<Lang, string> = {
   en: "English",
 };
 
-const PRESETS = [{ name: "Hubris", url: "https://api.hubris.pw/v1" }];
+// Ready services fill in their address; "Own address" asks for it (owner's notes 30.11, item 129).
+const SERVICES = [
+  { id: "hubris", name: "Hubris", url: "https://api.hubris.pw/v1" },
+  { id: "openrouter", name: "OpenRouter", url: "https://openrouter.ai/api/v1" },
+  { id: "own", name: "", url: "" },
+] as const;
+type ServiceId = (typeof SERVICES)[number]["id"];
 
 export default function Settings() {
   const { t, lang, setLang } = useI18n();
@@ -38,8 +45,10 @@ export default function Settings() {
   const [params, setParams] = useSearchParams();
   const projectId = params.get("project");
   // Two tabs: the general ones (name, language, password) and the connections with models.
-  const asked = params.get("tab") as Tab | null;
-  const tabs = TABS.filter((name) => name !== "style" || projectId);
+  // The old "style" tab is now part of "Images".
+  const askedRaw = params.get("tab");
+  const asked = (askedRaw === "style" ? "images" : askedRaw) as Tab | null;
+  const tabs = [...TABS];
   const tab: Tab = asked && tabs.includes(asked) ? asked : "general";
   const setTab = (name: Tab) => {
     const next = new URLSearchParams(params);
@@ -128,8 +137,10 @@ export default function Settings() {
         {accounts && <ChangePassword />}
       </div>
 
-      {/* Pictures: a section of its own, new picture settings go here (item 54). */}
+      {/* Pictures: a section of its own, new picture settings go here (item 54); the
+          project's style is part of it (item 116). */}
       <div className="stack settings-tab" hidden={tab !== "images"}>
+        {projectId && <StyleSettings projectId={projectId} />}
         {/* Pictures: show the prompt before drawing, or draw at once (owner's notes 28.11, item 46). */}
         {settings && (
           <section className="panel pad stack">
@@ -149,11 +160,6 @@ export default function Settings() {
         )}
       </div>
 
-      {projectId && (
-        <div className="stack settings-tab" hidden={tab !== "style"}>
-          <StyleSettings projectId={projectId} />
-        </div>
-      )}
 
       <div className="stack settings-tab" hidden={tab !== "connections"}>
         {isAdmin && (
@@ -294,7 +300,8 @@ function ProjectTitle({
 function AddConnection({ onAdded }: { onAdded: () => void }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
+  const [service, setService] = useState<ServiceId>("hubris");
+  const [name, setName] = useState("Hubris");
   const [url, setUrl] = useState("");
   const [key, setKey] = useState("");
   const [error, setError] = useState("");
@@ -315,7 +322,7 @@ function AddConnection({ onAdded }: { onAdded: () => void }) {
       await api.createConnection({
         kind: "openai",
         name,
-        base_url: url,
+        base_url: service === "own" ? url : (SERVICES.find((s) => s.id === service)?.url ?? url),
         api_key: key,
       });
       setOpen(false);
@@ -331,31 +338,35 @@ function AddConnection({ onAdded }: { onAdded: () => void }) {
     <form className="stack subform" onSubmit={submit}>
       {
         <>
-          <div className="row">
-            {PRESETS.map((preset) => (
+          <div className="segmented" role="radiogroup" aria-label={t("settings.service")}>
+            {SERVICES.map((item) => (
               <button
-                key={preset.name}
+                key={item.id}
                 type="button"
-                className="btn small"
+                role="radio"
+                aria-checked={service === item.id}
+                className={service === item.id ? "active" : ""}
                 onClick={() => {
-                  setName(preset.name);
-                  setUrl(preset.url);
+                  setService(item.id);
+                  setName(item.name);
                 }}
               >
-                {preset.name}
+                {item.name || t("settings.service.own")}
               </button>
             ))}
           </div>
-          <label className="field">
-            {t("settings.url")}
-            <input
-              className="input"
-              value={url}
-              required
-              placeholder="https://…/v1"
-              onChange={(e) => setUrl(e.target.value)}
-            />
-          </label>
+          {service === "own" && (
+            <label className="field">
+              {t("settings.url")}
+              <input
+                className="input"
+                value={url}
+                required
+                placeholder="https://…/v1"
+                onChange={(e) => setUrl(e.target.value)}
+              />
+            </label>
+          )}
           <label className="field">
             {t("settings.key")}
             <input
@@ -507,6 +518,7 @@ function ModelPicker({
               <option key={m.id} value={m.id}>
                 {m.name || m.id}
                 {m.free ? ` · ${t("settings.free")}` : ""}
+                {m.vision && kind === "text" ? ` · ${t("settings.vision")}` : ""}
               </option>
             ))}
           </select>

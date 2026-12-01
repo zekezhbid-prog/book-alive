@@ -166,6 +166,8 @@ export interface Project {
   split_method: 'headings' | 'pattern' | 'titles' | 'sections' | 'manual'
   style_id: string
   style_text: string
+  /** Pictures that show one's own style (owner's notes 30.11, item 116). */
+  style_sample_ids?: string[]
   created_at: string
   chapters: ChapterBrief[]
   version: Version | null
@@ -196,6 +198,8 @@ export interface ModelInfo {
   image: boolean
   /** What the model produces; the pickers offer only the fitting ones. */
   kind: 'text' | 'image' | 'video' | 'other' | 'unknown'
+  /** Takes pictures in (owner's notes 30.11, item 129). */
+  vision?: boolean
 }
 
 export interface ModelSettings {
@@ -343,6 +347,8 @@ export interface Usage {
   output_tokens: number
   cost_rub: number | null
   balance_rub: number | null
+  /** RUB for Hubris, USD for OpenRouter (owner's notes 30.11, item 129). */
+  balance_currency?: 'RUB' | 'USD'
   balance_connection: string
   balance_problem: string
 }
@@ -960,8 +966,8 @@ export const api = {
     request<Illustration>('POST', `/illustrations/${id}/ask`, { text }),
   /** `previous_id`: the picture before, attached; `skip_ids`: references removed (item 58). */
   /** `reference_ids`: pictures attached with the paperclip (item 82). */
-  drawIllustration: (id: string, size: ImageSize | '' = '', previous_id = '', skip_ids: string[] = [], reference_ids: string[] = []) =>
-    request<Illustration>('POST', `/illustrations/${id}/draw`, { size, previous_id, skip_ids, reference_ids }),
+  drawIllustration: (id: string, size: ImageSize | '' = '', previous_id = '', skip_ids: string[] = [], reference_ids: string[] = [], image_model = '') =>
+    request<Illustration>('POST', `/illustrations/${id}/draw`, { size, previous_id, skip_ids, reference_ids, image_model }),
   /** "Pick from the book": moments of a chapter worth a picture (3 to 20). */
   /** `checked`: the looks were searched for once, the first drawing does not search again. */
   variants: (entityId: string) =>
@@ -1009,11 +1015,11 @@ export const api = {
     request<ImageInfo[]>('POST', `/entities/${entityId}/drawing-references`, look),
   generateImage: (
     entityId: string,
-    body: LookRequest & { prompt: string; size: ImageSize | ''; add_view?: boolean },
+    body: LookRequest & { prompt: string; size: ImageSize | ''; add_view?: boolean; image_model?: string },
   ) =>
     request<ImageInfo>('POST', `/entities/${entityId}/images/generate`, body),
   /** A finished picture drawn again: an edited prompt draws it anew, a remark improves it. */
-  redoImage: (imageId: string, body: { prompt?: string; remark?: string; size: ImageSize; reference_ids?: string[] }) =>
+  redoImage: (imageId: string, body: { prompt?: string; remark?: string; size: ImageSize; reference_ids?: string[]; image_model?: string }) =>
     request<ImageInfo>('POST', `/images/${imageId}/redo`, body),
   createEntity: (projectId: string, kind: EntityKind, name: string) =>
     request<{ id: string }>('POST', `/projects/${projectId}/entities`, { kind, name }),
@@ -1071,8 +1077,8 @@ export const api = {
   /** The scene and the ticked scenes of its chapter made one episode (items 122, 124). */
   groupScenes: (id: string, sceneIds: string[]) => request<Scene>('POST', `/scenes/${id}/group`, { scene_ids: sceneIds }),
   /** `extraImageIds`: pictures on the dialogue's paperclip, samples for the frame (item 106). */
-  generateSceneFrame: (id: string, prompt: string, size: ImageSize = '1:1', extraImageIds: string[] = []) =>
-    request<Scene>('POST', `/scenes/${id}/frame`, { prompt, size, extra_image_ids: extraImageIds }),
+  generateSceneFrame: (id: string, prompt: string, size: ImageSize = '1:1', extraImageIds: string[] = [], imageModel = '') =>
+    request<Scene>('POST', `/scenes/${id}/frame`, { prompt, size, extra_image_ids: extraImageIds, image_model: imageModel }),
   /** Lines said in the scene's dialogue, appended to it. */
   addSceneChat: (id: string, lines: SceneLine[]) => request<Scene>('POST', `/scenes/${id}/chat`, lines),
   uploadSceneFrame: (id: string, file: File) => {
@@ -1115,6 +1121,9 @@ export const api = {
   testModel: (connectionId: string, model: string) =>
     request<TestResult>('POST', `/connections/${connectionId}/test`, { model }),
   settings: () => request<ModelSettings>('GET', '/settings'),
+  /** Samples of one's own style, on the paperclip of its field (item 116). */
+  setStyleSamples: (projectId: string, imageIds: string[]) =>
+    request<{ image_ids: string[] }>('PUT', `/projects/${projectId}/style-samples`, { image_ids: imageIds }),
   saveEntityDescription: (entityId: string, text: string) =>
     request<Entity>('PUT', `/entities/${entityId}/description`, { text }),
   deleteEntity: (entityId: string) => request<void>('DELETE', `/entities/${entityId}`),

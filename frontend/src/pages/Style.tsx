@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
 import { api, peek, type Project, type StylePreset } from '../api'
 import { errorText, useI18n, type MessageKey } from '../i18n'
 import { ask } from '../dialogs'
+import IconButton from '../components/IconButton'
+import { RefThumbs } from '../components/DrawDialog'
+import { PaperclipIcon } from '../components/icons'
 
 /** The old address of the style tab: the style now lives in Settings (owner's notes 28.11, item 57). */
 export default function Style() {
   const { projectId = '' } = useParams()
-  return <Navigate replace to={`/settings?project=${projectId}&tab=style`} />
+  return <Navigate replace to={`/settings?project=${projectId}&tab=images`} />
 }
 
 /**
@@ -21,12 +24,34 @@ export function StyleSettings({ projectId }: { projectId: string }) {
   const [presets, setPresets] = useState<StylePreset[]>([])
   const [custom, setCustom] = useState(() => peek.project(projectId)?.style_text ?? '')
   const [error, setError] = useState('')
+  // Samples of one's own style on the paperclip (owner's notes 30.11, item 116).
+  const [samples, setSamples] = useState<string[]>(() => peek.project(projectId)?.style_sample_ids ?? [])
+  const clip = useRef<HTMLInputElement>(null)
+  const saveSamples = async (ids: string[]) => {
+    try {
+      setSamples((await api.setStyleSamples(projectId, ids)).image_ids)
+      setError('')
+    } catch (e) {
+      setError(errorText(t, e))
+    }
+  }
+  const attach = async (file: File | undefined) => {
+    if (clip.current) clip.current.value = ''
+    if (!file) return
+    try {
+      const [made] = await api.uploadImages(projectId, [file])
+      await saveSamples([...samples, made.id].slice(-2))
+    } catch (e) {
+      setError(errorText(t, e))
+    }
+  }
 
   useEffect(() => {
     const fail = (e: unknown) => setError(errorText(t, e))
     api.project(projectId).then((loaded) => {
       setProject(loaded)
       setCustom(loaded.style_text)
+      setSamples(loaded.style_sample_ids ?? [])
     }, fail)
     api.styles().then(setPresets, fail)
   }, [projectId, t])
@@ -74,7 +99,18 @@ export function StyleSettings({ projectId }: { projectId: string }) {
           placeholder={t('style.custom.placeholder')}
           onChange={(e) => setCustom(e.target.value)}
         />
-        <div>
+        {samples.length > 0 && (
+          <RefThumbs
+            items={samples.map((id) => ({ id, url: `/api/images/${id}/file` }))}
+            onRemove={(id) => void saveSamples(samples.filter((s) => s !== id))}
+          />
+        )}
+        <p className="faint small">{t('style.samples.hint')}</p>
+        <input ref={clip} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => void attach(e.target.files?.[0])} />
+        <div className="row">
+          <IconButton label={t('style.samples.attach')} small disabled={samples.length >= 2} onClick={() => clip.current?.click()}>
+            <PaperclipIcon />
+          </IconButton>
           <button
             className="btn small"
             disabled={!custom.trim() || (project.style_id === 'custom' && custom.trim() === project.style_text)}

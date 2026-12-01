@@ -214,6 +214,8 @@ class FrameRequest(BaseModel):
     # Pictures of the project put on the dialogue's paperclip: samples of look, style and
     # pose that go first (owner's notes 30.11, item 106).
     extra_image_ids: list[str] = Field(default_factory=list, max_length=4)
+    # Another drawing model of the connection, picked in the dialogue (item 114).
+    image_model: str = Field(default="", max_length=300)
 
     @field_validator("size")
     @classmethod
@@ -809,7 +811,7 @@ def generate_frame(
     if not style_prompt(project):
         raise HTTPException(409, "style_not_chosen")
     try:
-        model = ImageModel(session, project.id)
+        model = ImageModel(session, project.id, model_name=body.image_model if body else "")
     except ImageModelNotConfigured as exc:
         raise HTTPException(409, str(exc)) from exc
     refs = service.references(session, project, scene, chapter) if chapter else []

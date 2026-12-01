@@ -987,7 +987,7 @@ def test_a_picture_on_the_paperclip_goes_into_the_first_frame(client, session, b
     seen = []
 
     class Drawer:
-        def __init__(self, *args):
+        def __init__(self, *args, **kwargs):
             pass
 
         def generate(self, prompt, paths, size):

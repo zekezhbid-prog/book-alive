@@ -43,6 +43,8 @@ class ModelOut(BaseModel):
     free: bool | None
     image: bool
     kind: str
+    # Takes pictures in (owner's notes 30.11, item 129).
+    vision: bool = False
 
 
 class TestRequest(BaseModel):

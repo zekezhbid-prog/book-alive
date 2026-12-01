@@ -59,6 +59,10 @@ class StyleOut(BaseModel):
     prompt: str
 
 
+# At most this many samples of one's own style go with a drawing (item 116).
+STYLE_SAMPLES = 2
+
+
 class StyleBody(BaseModel):
     style_id: str
     style_text: str = Field(default="", max_length=1000)
@@ -120,6 +124,8 @@ class PromptRequest(LookRequest):
 
 class GenerateRequest(LookRequest):
     prompt: str = Field(min_length=1, max_length=4000)
+    # Another drawing model of the connection, picked in the dialogue (item 114).
+    image_model: str = Field(default="", max_length=300)
     # One picture of a base set: the view's own framing goes in front of the shared prompt.
     add_view: bool = False
     # A key of SIZES; empty leaves the shape to the model.
@@ -213,6 +219,25 @@ def _has_main(entity: Entity, key: str) -> bool:
 @router.get("/styles")
 def styles() -> list[StyleOut]:
     return [StyleOut(id=key, prompt=prompt) for key, prompt in PRESETS.items()]
+
+
+class StyleSamples(BaseModel):
+    image_ids: list[str] = Field(default_factory=list, max_length=STYLE_SAMPLES)
+
+
+@router.put("/projects/{project_id}/style-samples")
+def set_style_samples(project_id: str, body: StyleSamples, session: SessionDep) -> StyleSamples:
+    """Pictures of one's own style, put on the paperclip of the style's field (owner's notes
+    30.11, item 116); they go with every drawing while that style is chosen."""
+    project = _project(session, project_id)
+    ids = list(dict.fromkeys(body.image_ids))
+    for image_id in ids:
+        image = session.get(Image, image_id)
+        if image is None or image.project_id != project.id:
+            raise HTTPException(404, "image_not_found")
+    project.style_sample_ids = ids
+    session.commit()
+    return StyleSamples(image_ids=ids)
 
 
 @router.put("/projects/{project_id}/style")
@@ -584,7 +609,7 @@ def generate_image(entity_id: str, body: GenerateRequest, session: SessionDep) -
     if not style_prompt(project):
         raise HTTPException(409, "style_not_chosen")
     try:
-        model = ImageModel(session, project.id)
+        model = ImageModel(session, project.id, model_name=body.image_model)
     except ImageModelNotConfigured as exc:
         raise HTTPException(409, str(exc)) from exc
     references = [settings.files_dir / image.path for image in drawing.references]
@@ -623,6 +648,8 @@ def generate_image(entity_id: str, body: GenerateRequest, session: SessionDep) -
 
 
 class RedoRequest(BaseModel):
+    # Another drawing model of the connection, picked in the dialogue (item 114).
+    image_model: str = Field(default="", max_length=300)
     # Exactly one: an edited prompt (drawn anew) or a remark (the picture improved).
     prompt: str = Field(default="", max_length=4000)
     remark: str = Field(default="", max_length=1000)
@@ -663,7 +690,7 @@ def redo_image(image_id: str, body: RedoRequest, session: SessionDep) -> ImageOu
     if not style_prompt(project):
         raise HTTPException(409, "style_not_chosen")
     try:
-        model = ImageModel(session, project.id)
+        model = ImageModel(session, project.id, model_name=body.image_model)
     except ImageModelNotConfigured as exc:
         raise HTTPException(409, str(exc)) from exc
     if prompt:

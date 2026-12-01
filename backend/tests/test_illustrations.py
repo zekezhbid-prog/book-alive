@@ -53,7 +53,7 @@ def test_a_picture_is_planned_in_a_dialogue_and_drawn_from_card_references(
     drawn = []
 
     class Painter:
-        def __init__(self, session, project_id):
+        def __init__(self, session, project_id, model_name=""):
             pass
 
         def generate(self, prompt, references, size=""):
@@ -119,7 +119,7 @@ def test_a_card_without_a_reference_is_named_before_drawing(client, project, mon
     drawn = []
 
     class Painter:
-        def __init__(self, session, project_id):
+        def __init__(self, session, project_id, model_name=""):
             pass
 
         def generate(self, prompt, references, size=""):
@@ -147,7 +147,7 @@ def test_a_card_is_named_after_its_last_picture_until_the_user_renames_it(
             return schema.model_validate(plan)
 
     class Painter:
-        def __init__(self, session, project_id):
+        def __init__(self, session, project_id, model_name=""):
             pass
 
         def generate(self, prompt, references, size=""):
@@ -191,7 +191,7 @@ def test_the_last_picture_leans_on_the_one_before_and_a_removed_reference_is_not
     drawn = []
 
     class Painter:
-        def __init__(self, session, project_id):
+        def __init__(self, session, project_id, model_name=""):
             pass
 
         def generate(self, prompt, references, size=""):
@@ -267,7 +267,7 @@ def test_pictures_attached_in_the_field_go_to_the_drawing(client, project, monke
     drawn, prompts = [], []
 
     class Painter:
-        def __init__(self, session, project_id):
+        def __init__(self, session, project_id, model_name=""):
             pass
 
         def generate(self, prompt, references, size=""):

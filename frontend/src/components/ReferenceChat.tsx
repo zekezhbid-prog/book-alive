@@ -93,6 +93,8 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
   const [upload, setUpload] = useState<{ id: string; file: File } | null>(null)
   // The user's own pictures kept as samples for the next drawing.
   const [samples, setSamples] = useState<string[]>([])
+  // Another drawing model for this dialogue only (item 114); empty is the one from Settings.
+  const [drawModel, setDrawModel] = useState('')
   // References removed with the cross above the field (owner's notes 28.11, item 58), and
   // the pictures the next drawing would be sent, as the server picks them.
   const [skip, setSkip] = useState<string[]>([])
@@ -263,6 +265,7 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
       prompt: english,
       size,
       add_view: true,
+      image_model: drawModel,
       reference_ids: references,
       skip_ids: skip,
     })
@@ -498,11 +501,11 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
     await say([{ role: 'user', text: words }])
     try {
       let made: ImageInfo
-      if (attached) made = await api.redoImage(image.id, { remark: words, size })
+      if (attached) made = await api.redoImage(image.id, { remark: words, size, image_model: drawModel })
       else {
         const english = (await api.refineImagePrompt(entityId, image.prompt || (await twoLang.flush()), words)).text
         const others = doneViews.filter((d) => d.id !== image.id).map((d) => d.id).slice(0, 3)
-        made = await api.redoImage(image.id, { prompt: english, size, reference_ids: others })
+        made = await api.redoImage(image.id, { prompt: english, size, reference_ids: others, image_model: drawModel })
       }
       onChanged()
       setEditing({ image: made, attached })
@@ -970,6 +973,7 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
           size={{ value: size, onChange: setSize }}
           // The user's own samples sit inside the field, a cross on each (item 82).
           attachments={samples.map((id) => ({ id, url: `/api/images/${id}/file` }))}
+          drawModel={{ value: drawModel, onChange: setDrawModel }}
           onDetach={(id) => setSamples((had) => had.filter((s) => s !== id))}
           tools={
             <IconButton

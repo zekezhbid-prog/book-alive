@@ -127,6 +127,8 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
   const [skip, setSkip] = useState<string[]>([])
   // Pictures attached with the paperclip for the next drawing (item 82).
   const [attached, setAttached] = useState<RefItem[]>([])
+  // Another drawing model for this dialogue only (item 114); empty is the one from Settings.
+  const [drawModel, setDrawModel] = useState('')
   const clip = useRef<HTMLInputElement>(null)
   const showPrompt = useShowPrompt()
   const end = useRef<HTMLDivElement>(null)
@@ -179,7 +181,7 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
     // The picture drawn last goes with the next one, unless the user removed it (item 58).
     const previous = [...current.messages].reverse().find((m) => m.image_id)?.image_id ?? ''
     setItem(
-      await api.drawIllustration(id, size, skip.includes(previous) ? '' : previous, skip, attached.map((a) => a.id)),
+      await api.drawIllustration(id, size, skip.includes(previous) ? '' : previous, skip, attached.map((a) => a.id), drawModel),
     )
     // Attached for this drawing; the picture just drawn carries them on (item 58).
     setAttached([])
@@ -397,6 +399,7 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
         onError={setError}
         size={{ value: size, onChange: setSize }}
         attachments={attached}
+        drawModel={{ value: drawModel, onChange: setDrawModel }}
         onDetach={(ref) => setAttached((had) => had.filter((a) => a.id !== ref))}
         tools={
           <IconButton

@@ -106,7 +106,7 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
       : drawFrame(t('scene.chat.frame'), '')
   const drawFrame = (words: string, prompt: string) =>
     step('frame', words, async () => {
-      const next = await api.generateSceneFrame(scene.id, prompt, size, attached.map((a) => a.id))
+      const next = await api.generateSceneFrame(scene.id, prompt, size, attached.map((a) => a.id), drawModel)
       setAttached([])
       return [{ role: 'assistant', kind: 'frame', image_id: next.frames[0]?.id ?? '' }]
     })
@@ -126,7 +126,7 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
     const imageId = fixing
     if (
       await step('frame', remark, async () => {
-        await api.redoImage(imageId, { remark, size })
+        await api.redoImage(imageId, { remark, size, image_model: drawModel })
         return [{ role: 'assistant', kind: 'frame', image_id: imageId }]
       })
     )
@@ -165,6 +165,8 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
   // one's own, kept among the project's pictures, a sample of look, style and pose for the
   // next first frame.
   const [attached, setAttached] = useState<RefItem[]>([])
+  // Another drawing model for this dialogue only (item 114); empty is the one from Settings.
+  const [drawModel, setDrawModel] = useState('')
   const attach = async (file: File | undefined) => {
     if (clip.current) clip.current.value = ''
     if (!file) return
@@ -378,6 +380,7 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
         onError={setError}
         size={{ value: size, onChange: setSize }}
         attachments={attached}
+        drawModel={{ value: drawModel, onChange: setDrawModel }}
         onDetach={(id) => setAttached((had) => had.filter((a) => a.id !== id))}
         tools={
           <IconButton

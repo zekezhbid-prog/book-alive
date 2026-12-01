@@ -4,6 +4,7 @@ import { useI18n } from '../i18n'
 import { RefThumbs, type RefItem } from './DrawDialog'
 import { EnterIcon } from './icons'
 import { MicButton } from './MicButton'
+import { DrawModelSelect } from './DrawModelSelect'
 
 interface Props {
   value: string
@@ -24,6 +25,8 @@ interface Props {
   /** References attached with the paperclip, inside the field, a cross on each (item 82). */
   attachments?: RefItem[]
   onDetach?: (id: string) => void
+  /** The drawing model of this dialogue, on the left of the row (owner's notes 30.11, item 114). */
+  drawModel?: { value: string; onChange: (id: string) => void }
 }
 
 /**
@@ -45,6 +48,7 @@ export function Composer({
   size,
   attachments = [],
   onDetach,
+  drawModel,
 }: Props) {
   const { t } = useI18n()
   const box = useRef<HTMLTextAreaElement | null>(null)
@@ -85,6 +89,7 @@ export function Composer({
         />
       </div>
       <div className="composer-tools">
+        {drawModel && <DrawModelSelect value={drawModel.value} onChange={drawModel.onChange} disabled={disabled} />}
         {tools}
         {size && (
           <select

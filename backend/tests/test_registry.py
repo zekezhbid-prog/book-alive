@@ -38,3 +38,72 @@ def test_audio_and_video_kinds_and_unknown():
     assert _model_info({"id": "a", "output_modalities": ["text", "audio"]}).kind == "other"
     assert _model_info({"id": "v", "output_modalities": ["video"]}).kind == "video"
     assert _model_info({"id": "u"}).kind == "unknown"
+
+
+# ---------- owner's notes 30.11, item 129 ----------
+
+import httpx
+
+from app.crypto import encrypt
+from app.llm import registry
+from app.models import Connection
+
+CATALOGUE = [
+    {"id": "t/text", "output_modalities": ["text"], "input_modalities": ["text", "image"]},
+    {"id": "i/draw", "output_modalities": ["image"]},
+    {"id": "v/film", "architecture": {"output_modalities": ["video"]}},
+    {"id": "s/speech", "output_modalities": ["audio"]},
+    {"id": "e/embed", "output_modalities": ["embeddings"]},
+    {"id": "r/rerank-2", "output_modalities": ["text"]},
+]
+
+
+def _connection(url):
+    return Connection(name="x", kind="openai", base_url=url, api_key_encrypted=encrypt("k"))
+
+
+def _serve(monkeypatch, seen, fail_filter=False):
+    def get(url, headers=None, timeout=None, params=None):
+        seen.append((url, params))
+        request = httpx.Request("GET", url)
+        if fail_filter and params:
+            return httpx.Response(400, request=request)
+        if url.endswith("/credits"):
+            return httpx.Response(
+                200, json={"data": {"total_credits": 10, "total_usage": 2.5}}, request=request
+            )
+        return httpx.Response(200, json={"data": CATALOGUE}, request=request)
+
+    monkeypatch.setattr(registry.httpx, "get", get)
+
+
+def test_services_list_every_output_and_hide_what_cannot_be_used(monkeypatch):
+    seen = []
+    _serve(monkeypatch, seen)
+    models = registry.list_models(_connection("https://openrouter.ai/api/v1"))
+    assert seen == [("https://openrouter.ai/api/v1/models", {"output_modalities": "all"})]
+    assert {m.id: m.kind for m in models} == {
+        "i/draw": "image",
+        "t/text": "text",
+        "v/film": "video",
+    }
+    assert next(m for m in models if m.id == "t/text").vision is True
+    assert next(m for m in models if m.id == "i/draw").vision is False
+
+
+def test_a_service_without_the_filter_is_asked_again_and_an_own_address_plainly(monkeypatch):
+    seen = []
+    _serve(monkeypatch, seen, fail_filter=True)
+    assert registry.list_models(_connection("https://api.hubris.pw/v1"))
+    assert [p for _, p in seen] == [{"output_modalities": "all"}, None]
+    seen.clear()
+    _serve(monkeypatch, seen)
+    registry.list_models(_connection("http://localhost:4000/v1"))
+    assert [p for _, p in seen] == [None]
+
+
+def test_openrouter_balance_comes_from_credits_in_dollars(monkeypatch):
+    seen = []
+    _serve(monkeypatch, seen)
+    assert registry.balance(_connection("https://openrouter.ai/api/v1")) == (7.5, "USD")
+    assert seen[0][0] == "https://openrouter.ai/api/v1/credits"

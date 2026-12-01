@@ -171,6 +171,9 @@ class UsageOut(BaseModel):
     cost_rub: float | None = None
     # What is left on the provider account (Hubris), None when it cannot be told.
     balance_rub: float | None = None
+    # RUB for Hubris, USD for OpenRouter's credits (owner's notes 30.11, item 129); the
+    # field keeps its old name.
+    balance_currency: str = "RUB"
     balance_connection: str = ""
     # Why there is no balance: "no_connection", "no_limit" (the key sees no account money
     # and has no limit of its own) or "unreachable".
@@ -717,11 +720,11 @@ def usage(
     rows = [_usage_row(calls, cost) for calls in actions.values()]
     rows.sort(key=lambda r: r.created_at, reverse=True)
     costs = [r.cost_rub for r in rows]
-    balance, where, problem = None, "", "no_connection"
+    balance, where, problem, currency = None, "", "no_connection", "RUB"
     for candidate in _balance_connections(session, names):
-        found = registry.balance_rub(candidate)
+        found, unit = registry.balance(candidate)
         if isinstance(found, float | int):
-            balance, where, problem = float(found), candidate.name, ""
+            balance, where, problem, currency = float(found), candidate.name, "", unit
             break
         problem = found or registry.BALANCE_UNREACHABLE
     return UsageOut(
@@ -733,6 +736,7 @@ def usage(
         if any(c is not None for c in costs)
         else None,
         balance_rub=balance,
+        balance_currency=currency,
         balance_connection=where if balance is not None else "",
         balance_problem=problem,
     )

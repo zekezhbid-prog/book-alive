@@ -1,6 +1,7 @@
 """The only place that knows how to reach a model. Everything else asks for a
 LangChain chat model by connection and model name."""
 
+import re
 import time
 from dataclasses import dataclass
 
@@ -21,6 +22,8 @@ class ModelInfo:
     # What the model produces: text, image, video, other (audio and the like) or unknown
     # when the endpoint does not say. The pickers use it to offer only fitting models.
     kind: str = "unknown"
+    # Takes pictures in (owner's notes 30.11, item 129).
+    vision: bool = False
 
 
 def chat_model(connection: Connection, model: str, **kwargs) -> BaseChatModel:
@@ -34,15 +37,38 @@ def chat_model(connection: Connection, model: str, **kwargs) -> BaseChatModel:
     )
 
 
+# Services whose catalogue gives only text models unless asked for every output (owner's
+# notes 30.11, item 129: models that only draw or only film come with this filter).
+ALL_OUTPUTS = {"output_modalities": "all"}
+_SERVICES = ("hubris.pw", "openrouter.ai")
+# Models no picker here can use: speech, transcription, embeddings, reranking, moderation.
+_HIDDEN = re.compile(r"embed|rerank|whisper|transcri|tts|speech|moderation|guard", re.IGNORECASE)
+
+
+def service_of(connection: Connection) -> str:
+    """ "hubris", "openrouter" or "" for an address of one's own."""
+    url = connection.base_url.lower()
+    return next((s.split(".")[0] for s in _SERVICES if s in url), "")
+
+
 def list_models(connection: Connection) -> list[ModelInfo]:
+    """Text, drawing and video models of the connection; the rest is hidden."""
     key = decrypt(connection.api_key_encrypted)
     headers = {"Authorization": f"Bearer {key}"} if key else {}
-    response = httpx.get(f"{connection.base_url.rstrip('/')}/models", headers=headers, timeout=20)
+    url = f"{connection.base_url.rstrip('/')}/models"
+    response = None
+    if service_of(connection):
+        response = httpx.get(url, headers=headers, timeout=20, params=ALL_OUTPUTS)
+        if response.is_error:
+            response = None  # the filter is not known there: as before
+    if response is None:
+        response = httpx.get(url, headers=headers, timeout=20)
     response.raise_for_status()
     payload = response.json()
     items = payload.get("data", payload) if isinstance(payload, dict) else payload
     models = [_model_info(item) for item in items if isinstance(item, dict) and item.get("id")]
-    return sorted(models, key=lambda m: m.id)
+    usable = [m for m in models if m.kind != "other" and not _HIDDEN.search(m.id)]
+    return sorted(usable, key=lambda m: m.id)
 
 
 def _model_info(item: dict) -> ModelInfo:
@@ -71,7 +97,15 @@ def _model_info(item: dict) -> ModelInfo:
     else:
         kind = "unknown"
     name = item.get("display_name") or item.get("name") or model_id
-    return ModelInfo(id=model_id, name=name, free=free, image="image" in outputs, kind=kind)
+    inputs = item.get("input_modalities") or architecture.get("input_modalities") or []
+    return ModelInfo(
+        id=model_id,
+        name=name,
+        free=free,
+        image="image" in outputs,
+        kind=kind,
+        vision="image" in inputs,
+    )
 
 
 # Prices change rarely; the catalogue is large. One fetch per connection per hour.
@@ -110,6 +144,28 @@ def model_prices(connection: Connection) -> dict[str, tuple[float, float]]:
 
 BALANCE_NO_LIMIT = "no_limit"  # the key does not see account money and has no limit
 BALANCE_UNREACHABLE = "unreachable"
+
+
+def balance(connection: Connection) -> tuple[float | str | None, str]:
+    """What is left on the account and its currency: OpenRouter's `GET /credits` in
+    dollars (owner's notes 30.11, item 129), Hubris's `GET /key` in rubles."""
+    if service_of(connection) != "openrouter":
+        return balance_rub(connection), "RUB"
+    key = decrypt(connection.api_key_encrypted)
+    if not key:
+        return BALANCE_UNREACHABLE, "USD"
+    try:
+        response = httpx.get(
+            f"{connection.base_url.rstrip('/')}/credits",
+            headers={"Authorization": f"Bearer {key}"},
+            timeout=10,
+        )
+        data = response.raise_for_status().json()
+        data = data.get("data", data) if isinstance(data, dict) else data
+        left = float(data["total_credits"]) - float(data.get("total_usage") or 0)
+        return round(left, 4), "USD"
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+        return BALANCE_UNREACHABLE, "USD"
 
 
 def balance_rub(connection: Connection) -> float | str | None:

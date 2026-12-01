@@ -72,7 +72,10 @@ export default function Usage() {
         {/* No balance, no line: an error here only gets in the way. */}
         {usage?.balance_rub != null && (
           <p className="notice">
-            {t('usage.balance', { name: usage.balance_connection, sum: rubles(usage.balance_rub) })}
+            {t('usage.balance', {
+              name: usage.balance_connection,
+              sum: usage.balance_currency === 'USD' ? `$${usage.balance_rub.toFixed(2)}` : rubles(usage.balance_rub),
+            })}
           </p>
         )}
         <div className="row wrap usage-period">

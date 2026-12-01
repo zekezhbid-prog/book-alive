@@ -273,7 +273,7 @@ def test_a_base_set_shares_one_prompt_and_adds_each_view(client, session, projec
     drawn = []
 
     class Painter:
-        def __init__(self, session, project_id):
+        def __init__(self, session, project_id, model_name=""):
             pass
 
         def generate(self, prompt, references, size=""):
@@ -345,7 +345,7 @@ def test_the_users_samples_go_to_the_image_model_first(client, project, monkeypa
     drawn = []
 
     class Painter:
-        def __init__(self, session, project_id):
+        def __init__(self, session, project_id, model_name=""):
             pass
 
         def generate(self, prompt, references, size=""):
@@ -660,7 +660,7 @@ def test_each_outward_look_is_its_own_set_drawn_from_the_first(
     drawn = []
 
     class Painter:
-        def __init__(self, session, project_id):
+        def __init__(self, session, project_id, model_name=""):
             pass
 
         def generate(self, prompt, references, size=""):
@@ -697,7 +697,7 @@ def test_each_outward_look_is_its_own_set_drawn_from_the_first(
 
 def _painter(monkeypatch, drawn):
     class Painter:
-        def __init__(self, session, project_id):
+        def __init__(self, session, project_id, model_name=""):
             pass
 
         def generate(self, prompt, references, size=""):
@@ -914,7 +914,7 @@ def test_the_pictures_a_drawing_leans_on_are_shown_and_can_be_left_out(
     drawn = []
 
     class Painter:
-        def __init__(self, session, project_id):
+        def __init__(self, session, project_id, model_name=""):
             pass
 
         def generate(self, prompt, references, size=""):
@@ -936,3 +936,39 @@ def test_the_pictures_a_drawing_leans_on_are_shown_and_can_be_left_out(
     generate = f"/api/entities/{project.hero_id}/images/generate"
     made = client.post(generate, json={**left_out, "prompt": "x"}).json()
     assert drawn == [1] and made["reference_ids"] == [sample["id"]]
+
+
+def test_a_dialogue_may_draw_with_another_model_of_the_connection(session, project):
+    """Owner's notes 30.11, item 114: the model chosen in a drawing dialogue is used for that
+    drawing only; without a choice it is the one from Settings."""
+    default = image_model(session, project, lambda request: httpx.Response(500))
+    assert default.model_name == "painter"
+    other = ImageModel(session, project.id, model_name="other/painter")
+    assert other.model_name == "other/painter"
+
+
+def test_samples_of_ones_own_style_go_with_every_drawing(client, session, project):
+    """Owner's notes 30.11, item 116: pictures attached to one's own style are style
+    references of every drawing while that style is chosen."""
+    client.put(
+        f"/api/projects/{project.id}/style", json={"style_id": "custom", "style_text": "ink"}
+    )
+    files = [("files", ("s.png", PNG, "image/png"))]
+    sample = client.post(f"/api/projects/{project.id}/images", files=files).json()[0]
+    url = f"/api/projects/{project.id}/style-samples"
+    assert client.put(url, json={"image_ids": ["nope"]}).status_code == 404
+    saved = client.put(url, json={"image_ids": [sample["id"]]}).json()
+    assert saved["image_ids"] == [sample["id"]]
+    assert client.get(f"/api/projects/{project.id}").json()["style_sample_ids"] == [sample["id"]]
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        data_url = "data:image/png;base64," + base64.b64encode(PNG).decode()
+        message = {"role": "assistant", "content": "", "images": [{"image_url": {"url": data_url}}]}
+        return httpx.Response(200, json={"choices": [{"message": message}]})
+
+    session.expire_all()
+    image_model(session, project, handler).generate("a castle")
+    content = seen["body"]["messages"][0]["content"]
+    assert [part["type"] for part in content] == ["text", "image_url"]

@@ -18,10 +18,12 @@ from pathlib import Path
 import httpx
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.crypto import decrypt
 from app.db import release_connection
+from app.images.styles import CUSTOM
 from app.llm import prefs
-from app.models import Connection, UsageEvent, new_id
+from app.models import Connection, Image, Project, UsageEvent, new_id
 
 TIMEOUT = httpx.Timeout(300, connect=20)
 
@@ -55,16 +57,30 @@ class ImageModel:
     """The image model chosen in Settings."""
 
     def __init__(
-        self, session: Session, project_id: str, transport: httpx.BaseTransport | None = None
+        self,
+        session: Session,
+        project_id: str,
+        transport: httpx.BaseTransport | None = None,
+        model_name: str = "",
     ):
+        """`model_name`: another model of the same connection, picked in a drawing dialogue
+        for that drawing only (owner's notes 30.11, item 114)."""
         connection_id = prefs.for_project(session, project_id, "image_connection_id")
-        model_name = prefs.for_project(session, project_id, "image_model")
+        model_name = model_name.strip() or prefs.for_project(session, project_id, "image_model")
         connection = session.get(Connection, connection_id) if connection_id else None
         if connection is None or not model_name:
             raise ImageModelNotConfigured("image_model_not_configured")
         self.session = session
         self.engine = session.get_bind()
         self.project_id = project_id
+        # One's own style comes with its samples (owner's notes 30.11, item 116).
+        project = session.get(Project, project_id)
+        samples = (
+            [session.get(Image, i) for i in project.style_sample_ids or []]
+            if project is not None and project.style_id == CUSTOM
+            else []
+        )
+        self.style_samples = [settings.files_dir / i.path for i in samples if i is not None]
         self.connection_name = connection.name
         self.model_name = model_name
         key = decrypt(connection.api_key_encrypted)
@@ -78,7 +94,8 @@ class ImageModel:
     def generate(
         self, prompt: str, references: list[Path] | None = None, size: str = ""
     ) -> GeneratedImage:
-        references = references or []
+        references = list(references or [])
+        references += [s for s in self.style_samples if s not in references]
         size = size or DEFAULT_SIZE
         if size not in SIZES:
             raise ValueError(f"unknown size {size!r}")

@@ -65,6 +65,9 @@ class Project(Base):
     # Visual style of every picture in the project: a preset id, "custom" or "" (not chosen).
     style_id: Mapped[str] = mapped_column(String(30), default="")
     style_text: Mapped[str] = mapped_column(Text, default="")
+    # Pictures that show one's own style; they go with every drawing while that style is
+    # chosen (owner's notes 30.11, item 116).
+    style_sample_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(default=now)
 
     chapters: Mapped[list["Chapter"]] = relationship(

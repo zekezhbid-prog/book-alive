@@ -82,6 +82,7 @@ class ProjectOut(BaseModel):
     split_method: str
     style_id: str
     style_text: str
+    style_sample_ids: list[str] = []
     created_at: datetime
     chapters: list[ChapterBrief]
     # Writer projects only.
@@ -207,6 +208,7 @@ def _project_out(session: Session, project: Project) -> ProjectOut:
         split_method=project.split_method,
         style_id=project.style_id,
         style_text=project.style_text,
+        style_sample_ids=list(project.style_sample_ids or []),
         created_at=project.created_at,
         chapters=[_brief(c) for c in _ordered(project)],
     )
