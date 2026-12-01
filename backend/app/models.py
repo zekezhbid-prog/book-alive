@@ -448,6 +448,9 @@ class Scene(Base):
     vivid: Mapped[bool] = mapped_column(default=False)
     # The owner's own star: liked or confirmed (owner's notes 30.11, item 118).
     starred: Mapped[bool] = mapped_column(default=False)
+    # The shot plan of the scene's last export, {"plan": ..., "options": ...}; the episode's
+    # archive takes it as it is (owner's notes 30.11, item 105).
+    shot_plan: Mapped[dict] = mapped_column(JSON, default=dict)
     origin: Mapped[str] = mapped_column(String(10))  # auto | manual
     entity_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     # The video prompt: only the latest version is kept.

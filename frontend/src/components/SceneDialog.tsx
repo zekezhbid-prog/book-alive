@@ -4,8 +4,8 @@ import { api, type ImageSize, type Scene, type SceneLine } from '../api'
 import { ask } from '../dialogs'
 import { errorText, useI18n } from '../i18n'
 import { Composer } from './Composer'
-import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold } from './DrawDialog'
-import { CopyIcon, RefreshIcon, UploadIcon } from './icons'
+import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold, type RefItem } from './DrawDialog'
+import { CopyIcon, PaperclipIcon, RefreshIcon } from './icons'
 import { useShowPrompt } from '../showPrompt'
 import IconButton from './IconButton'
 
@@ -106,7 +106,8 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
       : drawFrame(t('scene.chat.frame'), '')
   const drawFrame = (words: string, prompt: string) =>
     step('frame', words, async () => {
-      const next = await api.generateSceneFrame(scene.id, prompt, size)
+      const next = await api.generateSceneFrame(scene.id, prompt, size, attached.map((a) => a.id))
+      setAttached([])
       return [{ role: 'assistant', kind: 'frame', image_id: next.frames[0]?.id ?? '' }]
     })
   // Words under the frame's prompt change it; the new one waits for "Draw" again (item 47).
@@ -160,13 +161,20 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
         : api.saveSceneSummary(scene.id, offer.text))
       return [{ role: 'assistant', kind: 'text', text: t('scene.chat.applied') }]
     })
-  const upload = (file: File | undefined) => {
+  // The paperclip, as in the Images dialogue (owner's notes 30.11, item 106): a picture of
+  // one's own, kept among the project's pictures, a sample of look, style and pose for the
+  // next first frame.
+  const [attached, setAttached] = useState<RefItem[]>([])
+  const attach = async (file: File | undefined) => {
     if (clip.current) clip.current.value = ''
     if (!file) return
-    void step('upload', t('scene.chat.uploaded'), async () => {
-      const next = await api.uploadSceneFrame(scene.id, file)
-      return [{ role: 'assistant', kind: 'frame', image_id: next.frames[0]?.id ?? '' }]
-    })
+    setError('')
+    try {
+      const [made] = await api.uploadImages(projectId, [file])
+      setAttached((had) => [...had, { id: made.id, url: made.url }])
+    } catch (e) {
+      setError(errorText(t, e))
+    }
   }
   const dropRef = async (imageId: string) => {
     setError('')
@@ -344,7 +352,7 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
         type="file"
         accept="image/png,image/jpeg,image/webp"
         hidden
-        onChange={(e) => upload(e.target.files?.[0])}
+        onChange={(e) => void attach(e.target.files?.[0])}
       />
       {/* The same field as in every dialogue (owner's notes 27.11, items 21 and 30). */}
       <Composer
@@ -369,13 +377,15 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
         fieldRef={field}
         onError={setError}
         size={{ value: size, onChange: setSize }}
+        attachments={attached}
+        onDetach={(id) => setAttached((had) => had.filter((a) => a.id !== id))}
         tools={
           <IconButton
-            label={t('scene.chat.clip')} small
+            label={t('refs.attach')} small
             disabled={off}
             onClick={() => clip.current?.click()}
           >
-            <UploadIcon />
+            <PaperclipIcon />
           </IconButton>
         }
       />

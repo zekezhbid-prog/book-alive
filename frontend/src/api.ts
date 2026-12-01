@@ -1070,8 +1070,9 @@ export const api = {
   starScene: (id: string, on: boolean) => request<Scene>('PUT', `/scenes/${id}/star`, { on }),
   /** The scene and the ticked scenes of its chapter made one episode (items 122, 124). */
   groupScenes: (id: string, sceneIds: string[]) => request<Scene>('POST', `/scenes/${id}/group`, { scene_ids: sceneIds }),
-  generateSceneFrame: (id: string, prompt: string, size: ImageSize = '1:1') =>
-    request<Scene>('POST', `/scenes/${id}/frame`, { prompt, size }),
+  /** `extraImageIds`: pictures on the dialogue's paperclip, samples for the frame (item 106). */
+  generateSceneFrame: (id: string, prompt: string, size: ImageSize = '1:1', extraImageIds: string[] = []) =>
+    request<Scene>('POST', `/scenes/${id}/frame`, { prompt, size, extra_image_ids: extraImageIds }),
   /** Lines said in the scene's dialogue, appended to it. */
   addSceneChat: (id: string, lines: SceneLine[]) => request<Scene>('POST', `/scenes/${id}/chat`, lines),
   uploadSceneFrame: (id: string, file: File) => {

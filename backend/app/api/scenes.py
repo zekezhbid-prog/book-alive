@@ -211,6 +211,9 @@ class FrameRequest(BaseModel):
     prompt: str = Field(default="", max_length=6000)
     # A key of SIZES, chosen in the dialogue's field; empty means square.
     size: str = ""
+    # Pictures of the project put on the dialogue's paperclip: samples of look, style and
+    # pose that go first (owner's notes 30.11, item 106).
+    extra_image_ids: list[str] = Field(default_factory=list, max_length=4)
 
     @field_validator("size")
     @classmethod
@@ -438,6 +441,33 @@ def group_scenes(scene_id: str, body: MergeRequest, session: SessionDep) -> Scen
     return _full(session, scene, chapter, project)
 
 
+def _plan_missing(session: SessionDep, project: Project, episode: Episode) -> None:
+    """Every scene of the episode gets a shot plan before its archive is made (owner's notes
+    30.11, item 105): one from the scene's own export is taken as it is, the others are
+    written by the text model now (slower, tokens are spent: the owner accepted it). Without
+    a model, or for a private chapter, a scene goes without one and the note says so."""
+    missing = [s for s in episode.scenes if not (s.shot_plan or {}).get("plan")]
+    if not missing:
+        return
+    try:
+        model = TextModel(session, project.id, "prompts")
+    except ModelNotConfigured:
+        return
+    options = export.ExportOptions()
+    for scene in missing:
+        chapter = session.get(Chapter, scene.chapter_id)
+        if chapter is None or chapter.private:
+            continue
+        try:
+            plan, _ = export.plan_scene(session, model, project, scene, chapter, options)
+        except Exception:  # noqa: BLE001 - the archive is made either way
+            session.rollback()
+            continue
+        if plan.shots:
+            scene.shot_plan = {"plan": plan.model_dump(), "options": options.model_dump()}
+            session.commit()
+
+
 @router.get("/episodes/{episode_id}/archive")
 def download_episode(episode_id: str, session: SessionDep) -> Response:
     """The episode as a zip: a folder per scene and the episode's references (item 84)."""
@@ -445,6 +475,7 @@ def download_episode(episode_id: str, session: SessionDep) -> Response:
     if episode is None:
         raise HTTPException(404, "episode_not_found")
     project = session.get(Project, episode.project_id)
+    _plan_missing(session, project, episode)
     data = service.episode_archive(session, project, episode)
     name = f"{service.slug(episode.title)}.zip"
     return Response(
@@ -507,7 +538,7 @@ def _proposals(session: SessionDep, chapter: Chapter) -> ProposalsOut:
             paragraph_to=p["to"],
             title=p["title"],
             summary=p["summary"],
-            vivid=p["vivid"],
+            vivid=p.get("vivid", False),
             scene_id="" if stale else cards.get((p["from"], p["to"]), ""),
         )
         for n, p in enumerate(split.proposals)
@@ -584,6 +615,18 @@ def mark(chapter_id: str, body: MarkRequest, session: SessionDep) -> SceneBrief:
     if not 0 <= body.paragraph_from <= body.paragraph_to < count:
         raise HTTPException(422, "bad_scene_range")
     scene = service.mark_scene(session, chapter, body.paragraph_from, body.paragraph_to, body.title)
+    # Too long for one scene (owner's notes 30.11, item 103): broken into scenes of one
+    # episode at once, as a picked proposal is; without a model it stays whole.
+    long = len(service.scene_text(scene, chapter)) > service.MARK_SPLIT_CHARS
+    if long and not chapter.private:
+        try:
+            model = TextModel(session, chapter.project_id, "prompts")
+            service.break_down(
+                session, model, session.get(Project, scene.project_id), scene, chapter
+            )
+            service.spread(session, scene)
+        except Exception:  # noqa: BLE001 - the card is made either way
+            session.rollback()
     return _brief(scene, chapter)
 
 
@@ -775,7 +818,17 @@ def generate_frame(
         for i in service.episode_references(session, project, scene.episode)
         if i.id not in {r.image.id for r in refs}
     ]
-    pictures = [*(r.image for r in refs), *shared][: angles.DRAWING_LIMIT]
+    attached = [
+        image
+        for image in (session.get(Image, i) for i in (body.extra_image_ids if body else []))
+        if image is not None and image.project_id == project.id
+    ]
+    taken = {i.id for i in attached}
+    pictures = [
+        *attached,
+        *(r.image for r in refs if r.image.id not in taken),
+        *(i for i in shared if i.id not in taken),
+    ][: angles.DRAWING_LIMIT]
     try:
         size = body.size if body else ""
         result = model.generate(prompt, [settings.files_dir / p.path for p in pictures], size)
@@ -885,6 +938,9 @@ def export_scene(scene_id: str, body: export.ExportOptions, session: SessionDep)
         raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
     if not plan.shots:
         raise HTTPException(502, "bad_model_output")
+    # Kept for the episode's archive (owner's notes 30.11, item 105).
+    scene.shot_plan = {"plan": plan.model_dump(), "options": body.model_dump()}
+    session.commit()
     name = f"{service.slug(project.title)}_{service.slug(scene.title)}_video.zip"
     return Response(
         export.export_archive(session, project, scene, chapter, plan, pool, body),

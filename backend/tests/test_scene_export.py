@@ -162,3 +162,34 @@ def test_export_api_asks_for_a_model_and_a_known_format(client, session, book): 
     assert client.post(url, json={"aspect": "4:3"}).status_code == 422
     assert client.post(url, json={"duration": 2}).status_code == 422
     assert client.post(url, json={}).status_code == 409  # no text model chosen
+
+
+def test_every_scene_of_an_episode_archive_has_a_shot_plan(client, session, book, monkeypatch):  # noqa: F811 (fixtures from test_scenes)
+    """Owner's notes 30.11, item 105: a scene's plan from its own export goes into the
+    episode's archive as it is; a scene without one gets it from the model first."""
+    from app.scenes import service
+
+    first = _scene(client, session, book)
+    second = service.mark_scene(session, book.mill, 4, 4, "Вечер")
+    service.group_scenes(session, first, [second.id])
+    monkeypatch.setattr("app.api.scenes._text_model", lambda *a: PlanModel())
+    exported = client.post(f"/api/scenes/{first.id}/export", json={"duration": 10})
+    assert exported.status_code == 200
+    session.expire_all()
+    assert session.get(Scene, first.id).shot_plan["plan"]["shots"]
+
+    calls = []
+
+    class Counting(PlanModel):
+        def invoke_json(self, operation, messages, schema):
+            calls.append(1)
+            return super().invoke_json(operation, messages, schema)
+
+    monkeypatch.setattr("app.api.scenes.TextModel", lambda *a: Counting())
+    episode = session.get(Scene, first.id).episode_id
+    response = client.get(f"/api/episodes/{episode}/archive")
+    assert response.status_code == 200 and calls == [1]  # only the scene without a plan
+    bundle = zipfile.ZipFile(io.BytesIO(response.content))
+    plans = [n for n in bundle.namelist() if n.endswith("shot_plan.json")]
+    assert len(plans) == 2
+    assert json.loads(bundle.read(plans[0]))["shots"]

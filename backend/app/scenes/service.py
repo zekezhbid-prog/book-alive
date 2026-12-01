@@ -1,6 +1,7 @@
 """Scenes: a stretch of a chapter, who is in it, and the prompt that brings it to life."""
 
 import io
+import json
 import re
 import zipfile
 from dataclasses import dataclass
@@ -49,14 +50,19 @@ decision, a vow, an arrival) and the reactions to it - never in the middle of it
 - Do not make a scene of a passage that only announces, sums up or comments on what a \
 neighbouring scene shows: join it to that scene. Two scenes must never tell the same event. \
 A short chapter is often a single scene.
-- "vivid": true for the two or three scenes of the chapter that would look most striking \
-on screen, false for the rest.
+- Episodes: decide by the meaning what each piece becomes. A small, whole action is one \
+scene and an episode of its own. A whole action too long for one scene (one clip of 5 to 15 \
+seconds per moment) is told in several scenes that make one episode. Scenes that belong \
+together in sense (one action, one exchange, one chase) share an episode. "episode": the \
+episode's number, from 1, the same for every scene of it; an episode's scenes follow each \
+other. "episode_title": a few words for an episode of several scenes, on its first scene; \
+"" otherwise. Do not join scenes that only happen to be near each other.
 - "characters": names of those who take part, as the text writes them. "location": the \
 name of the place, or an empty string.
 
 Reply with one JSON object and nothing else:
-{"scenes": [{"from": 0, "to": 4, "title": "", "summary": "", "vivid": false, \
-"characters": [], "location": ""}]}"""
+{"scenes": [{"from": 0, "to": 4, "title": "", "summary": "", "episode": 1, \
+"episode_title": "", "characters": [], "location": ""}]}"""
 
 VIDEO_SYSTEM = """You write one prompt for an AI video generator that makes video with \
 sound: 5 to 15 seconds that bring a scene from a book to life.
@@ -113,7 +119,12 @@ class SceneDraft(BaseModel):
     end: int = Field(alias="to")
     title: str = ""
     summary: str = ""
+    # The model no longer marks "vivid" scenes (owner's notes 30.11, item 118); an old answer
+    # may still carry the mark.
     vivid: bool = False
+    # Scenes of one episode share its number (owner's notes 30.11, item 103); 0 is unknown.
+    episode: int = 0
+    episode_title: str = ""
     characters: list[str] = Field(default_factory=list)
     location: str = ""
 
@@ -231,7 +242,7 @@ def propose_scenes(session: Session, model: TextModel, chapter: Chapter) -> Scen
         cursor = end + 1
     spans = _join_lead_ins(spans, paragraphs, book, chapter.title)
     proposals = []
-    for start, end, draft in spans:
+    for index, (start, end, draft) in enumerate(spans):
         text = _story_text(paragraphs[start : end + 1], book, chapter.title)
         # A name the model took from a title line is not someone in the scene either.
         named = [
@@ -246,6 +257,9 @@ def propose_scenes(session: Session, model: TextModel, chapter: Chapter) -> Scen
                 "title": draft.title.strip()[:300],
                 "summary": draft.summary.strip(),
                 "vivid": draft.vivid,
+                # Without a number from the model a scene is an episode of its own.
+                "episode": draft.episode if draft.episode > 0 else 10_000 + index,
+                "episode_title": draft.episode_title.strip()[:300],
                 "entity_ids": entities_in(session, chapter.project_id, text, named),
             }
         )
@@ -281,15 +295,60 @@ def scene_from_proposal(session: Session, chapter: Chapter, proposal: dict) -> S
         paragraph_to=proposal["to"],
         title=proposal["title"],
         summary=proposal["summary"],
-        vivid=proposal["vivid"],
+        vivid=proposal.get("vivid", False),
         origin="auto",
         entity_ids=list(proposal["entity_ids"]),
     )
-    own_episode(scene)
+    _join_proposed_episode(session, chapter, proposal, scene)
     session.add(scene)
     session.commit()
     return scene
 
+
+def _join_proposed_episode(
+    session: Session, chapter: Chapter, proposal: dict, scene: Scene
+) -> None:
+    """A card of a proposal joins the episode of the cards already made from proposals of
+    the same episode (owner's notes 30.11, item 103), in the chapter's order; the first card
+    of an episode makes it."""
+    split = session.get(SceneSplit, chapter.id)
+    number = proposal.get("episode")
+    siblings = [
+        p
+        for p in (split.proposals if split else [])
+        if number is not None and p.get("episode") == number
+    ]
+    target = None
+    for other in siblings:
+        if (other["from"], other["to"]) == (proposal["from"], proposal["to"]):
+            continue
+        card = session.scalars(
+            select(Scene).where(
+                Scene.chapter_id == chapter.id,
+                Scene.chapter_hash == chapter.content_hash,
+                Scene.paragraph_from == other["from"],
+                Scene.paragraph_to == other["to"],
+                Scene.origin == "auto",
+            )
+        ).first()
+        if card is not None and card.episode is not None:
+            target = card.episode
+            break
+    if target is None:
+        episode = own_episode(scene)
+        titled = next((p["episode_title"] for p in siblings if p.get("episode_title")), "")
+        if len(siblings) > 1 and titled:
+            episode.title = titled
+        return
+    members = sorted([*target.scenes, scene], key=lambda s: s.paragraph_from)
+    scene.episode = target
+    for n, member in enumerate(members):
+        member.position = n
+
+
+# A stretch marked by hand longer than this is broken into scenes of one episode at once
+# (owner's notes 30.11, item 103); a shorter one stays one scene and asks no model.
+MARK_SPLIT_CHARS = 1500
 
 # A stretch with less story than this is a line or two of lead-in, not a scene to film.
 LEAD_IN_CHARS = 60
@@ -942,7 +1001,8 @@ def video_prompt(
     answer = model.invoke_json(
         "video_prompt", [SystemMessage(system), HumanMessage(context)], VideoAnswer
     )
-    return _renumbered(answer.prompt.strip(), answer.references, pool)
+    prompt, ids = _renumbered(answer.prompt.strip(), answer.references, pool)
+    return with_episode_line(session, project, scene, prompt), ids
 
 
 def refine_prompt(
@@ -974,7 +1034,36 @@ def refine_prompt(
     answer = model.invoke_json(
         "refine_prompt", [SystemMessage(REFINE_SYSTEM), HumanMessage(request)], VideoAnswer
     )
-    return _renumbered(answer.prompt.strip(), answer.references, pool)
+    prompt, ids = _renumbered(answer.prompt.strip(), answer.references, pool)
+    return with_episode_line(session, project, scene, prompt), ids
+
+
+EPISODE_LINE = "Episode references"
+_EPISODE_LINE = re.compile(rf"\s*{EPISODE_LINE} \(.*$", re.DOTALL)
+_KINDS = {"character": "character", "location": "place", "item": "object"}
+
+
+def with_episode_line(session: Session, project: Project, scene: Scene, prompt: str) -> str:
+    """The prompt with one closing sentence about the episode's shared pictures (owner's
+    notes 30.11, item 104): who or what each shows and that their look stays the same in
+    every scene; an earlier such sentence is replaced, none is added without them."""
+    prompt = _EPISODE_LINE.sub("", prompt).rstrip()
+    shared = episode_references(session, project, scene.episode)
+    if not shared:
+        return prompt
+    shown = "; ".join(
+        f"episode reference {n} - "
+        + (
+            f"{image.entity.name} ({_KINDS.get(image.entity.kind, image.entity.kind)})"
+            if image.entity
+            else "a picture"
+        )
+        for n, image in enumerate(shared, 1)
+    )
+    return (
+        f"{prompt} {EPISODE_LINE} (pictures shared by every scene of this episode): {shown}. "
+        "Keep their look exactly the same in every shot."
+    )
 
 
 ENRICH_SYSTEM = """You help an author turn a scene of their book into a film scene. Below \
@@ -1176,6 +1265,15 @@ def episode_archive(session: Session, project: Project, episode: Episode) -> byt
             folder = f"scene_{n:02d}_{slug(scene.title)}/"
             notes.append(f"Scene {n}: {scene.title}")
             notes += _scene_files(session, project, scene, bundle, folder)
+            # The shot plan of every scene (owner's notes 30.11, item 105).
+            plan = (scene.shot_plan or {}).get("plan")
+            if plan:
+                bundle.writestr(
+                    f"{folder}shot_plan.json", json.dumps(plan, ensure_ascii=False, indent=2)
+                )
+                notes.append(f"{folder}shot_plan.json: the shot plan of the scene")
+            else:
+                notes.append(f"{folder}: no shot plan (no text model, or a private chapter)")
             notes.append("")
         shared = episode_references(session, project, episode)
         if shared:

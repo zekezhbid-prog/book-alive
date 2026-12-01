@@ -900,3 +900,101 @@ def test_ticked_scenes_of_a_chapter_become_one_episode(client, session, book):
     # Item 121: the episode's own original text is the whole stretch of its scenes.
     episode = client.get(f"/api/episodes/{scenes[0].episode_id}").json()
     assert episode["text"] == MILL
+
+
+def test_the_split_groups_related_scenes_into_episodes(client, session, book, monkeypatch):
+    """Owner's notes 30.11, item 103: the model says which scenes make one episode; the
+    cards picked from one episode land in it, a scene on its own stays an episode of one."""
+    assert "episode" in service.SPLIT_SYSTEM and "vivid" not in service.SPLIT_SYSTEM
+    monkeypatch.setattr(service, "LEAD_IN_CHARS", 0)  # the test's paragraphs are short
+    model = FakeModel(
+        [
+            {"from": 0, "to": 1, "title": "Дорога", "episode": 1, "episode_title": "Мельница"},
+            {"from": 2, "to": 3, "title": "Ключ", "episode": 1},
+            {"from": 4, "to": 4, "title": "Вечер", "episode": 2},
+        ]
+    )
+    split = service.propose_scenes(session, model, book.mill)
+    assert [p["episode"] for p in split.proposals] == [1, 1, 2]
+
+    def no_model(*args):
+        raise RuntimeError("no model")
+
+    monkeypatch.setattr("app.api.scenes.TextModel", no_model)
+    url = f"/api/chapters/{book.mill.id}/scenes/proposals"
+    first = client.post(f"{url}/1").json()
+    second = client.post(f"{url}/0").json()
+    alone = client.post(f"{url}/2").json()
+    assert first["episode_id"] == second["episode_id"] != alone["episode_id"]
+    scenes = {s["id"]: s for s in client.get(f"/api/projects/{book.id}/scenes").json()}
+    assert scenes[second["id"]]["position"] == 0 and scenes[first["id"]]["position"] == 1
+    assert scenes[first["id"]]["episode_title"] == "Мельница"
+    assert scenes[alone["id"]]["episode_size"] == 1
+
+
+def test_a_long_stretch_marked_by_hand_becomes_an_episode(client, session, book, monkeypatch):
+    """Owner's notes 30.11, item 103: a stretch too long for one scene is broken into scenes
+    of one episode; a short one stays a scene and no model is asked."""
+    calls = []
+
+    def model(*args):
+        calls.append(1)
+        return BreakdownModel()
+
+    monkeypatch.setattr("app.api.scenes.TextModel", model)
+    url = f"/api/chapters/{book.mill.id}/scenes"
+    short = client.post(url, json={"paragraph_from": 0, "paragraph_to": 3, "title": "Ключ"})
+    assert short.json()["episode_size"] == 1 and calls == []
+    monkeypatch.setattr(service, "MARK_SPLIT_CHARS", 20)
+    long = client.post(url, json={"paragraph_from": 0, "paragraph_to": 3, "title": "Ключ 2"})
+    assert long.json()["episode_size"] == 2 and calls == [1]
+
+
+def test_the_video_prompt_names_the_episode_references(session, book):
+    """Owner's notes 30.11, item 104: the shared pictures of the episode go into the prompt's
+    text too - who or what they show and that their look is kept - once, also after a change."""
+    one, _, _ = _episode_of_three(session, book)
+    lana = session.query(Entity).filter_by(project_id=book.id, name="Лана").one()
+    main = next(i for i in lana.images if i.is_main)
+    one.episode.reference_ids = [main.id]
+    session.commit()
+    prompt, _ = service.video_prompt(session, FakeModel(), book, one, "")
+    assert prompt.count("Episode references") == 1
+    assert "episode reference 1 - Лана" in prompt and "same" in prompt
+    one.prompt = prompt
+    refined, _ = service.refine_prompt(session, FakeModel(), book, one, "короче")
+    assert refined.count("Episode references") == 1
+
+
+def test_a_picture_on_the_paperclip_goes_into_the_first_frame(client, session, book, monkeypatch):
+    """Owner's notes 30.11, item 106: a picture attached in the scene's dialogue is a sample
+    for the first frame (look, style, pose), as in the Images dialogue."""
+    from types import SimpleNamespace
+
+    made = client.post(
+        f"/api/chapters/{book.mill.id}/scenes",
+        json={"paragraph_from": 2, "paragraph_to": 3, "title": "Ключ"},
+    ).json()
+    scene = session.get(Scene, made["id"])
+    scene.prompt = "A key."
+    session.commit()
+    sample = Image(
+        project_id=book.id, origin="upload", path="sample.png", mime="image/png", style_key=""
+    )
+    session.add(sample)
+    session.commit()
+    (settings.files_dir / "sample.png").write_bytes(PNG)
+    seen = []
+
+    class Drawer:
+        def __init__(self, *args):
+            pass
+
+        def generate(self, prompt, paths, size):
+            seen.extend(paths)
+            return SimpleNamespace(data=PNG, mime="image/png")
+
+    monkeypatch.setattr("app.api.scenes.ImageModel", Drawer)
+    url = f"/api/scenes/{made['id']}/frame"
+    assert client.post(url, json={"extra_image_ids": [sample.id]}).status_code == 200
+    assert settings.files_dir / "sample.png" in seen
