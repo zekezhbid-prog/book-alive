@@ -113,7 +113,7 @@ body::after {
 * { scrollbar-color: #4a3d28 transparent; }
 
 /* ---------- type ---------- */
-h1, h2, h3, .entity-name, .chapter-title, .about h2 {
+h1, h2, h3, .entity-name, .chapter-title {
   font-family: var(--display); font-weight: 700; letter-spacing: 0.4px; color: var(--gold-light);
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.7);
 }
@@ -701,16 +701,16 @@ article.chapter .btn.primary.floating, .btn.primary.floating:hover {
 /* 96: the book behind every page as dim as behind the sections with a side list. */
 body:has(main.page) #root::before { opacity: 0.45; }
 /* 96, 85: text pages and the usage table lie on a stone panel, like the cards. */
-.about, .usage-page .table-scroll {
+.guide, .usage-page .table-scroll {
   background: var(--surface-stone-deep); border: 1px solid #050505; border-radius: var(--radius);
   box-shadow: var(--trim), var(--drop);
 }
-.about { margin-top: 24px; margin-bottom: 48px; padding: 32px 40px 48px; }
+.guide { margin-top: 24px; margin-bottom: 24px; padding: 28px 36px 24px; }
 .usage-page .table-scroll { padding: 8px 12px; }
 /* 90: descriptions in a card stop at a comfortable line length. */
-.summary, .scene-summary, .episode-summary, .about-lead { max-width: 70ch; }
+.summary, .scene-summary, .episode-summary { max-width: 70ch; }
 @media (max-width: 640px) {
-  .about { padding: 20px 16px 32px; }
+  .guide { margin-top: 16px; margin-bottom: 16px; padding: 18px 16px 16px; }
   /* 85: on a phone each row is a card; the money columns stay in view. */
   .usage-page .table thead { display: none; }
   .usage-page .table, .usage-page .table tbody, .usage-page .table tfoot { display: block; }
