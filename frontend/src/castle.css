@@ -929,3 +929,18 @@ p.lacks { font: 14px/1.5 var(--sans); color: var(--muted); }
 .card-refs .btn.card-refs-add, .card-refs .btn.card-refs-add:hover { width: 44px; height: 44px; min-width: 44px; border: 1px dashed var(--accent-line); background: transparent; box-shadow: none; color: var(--accent); }
 .card-refs-pics .link-button { text-align: left; flex: 1 1 12rem; font: 14px/1.4 var(--sans); }
 .link-button { text-align: left; }
+/* Narrower browsers (901-1439px): the title shrinks, the tabs lose their icons and come closer,
+   so the search never runs into the account button once the tabs start after the left column. */
+@media (min-width: 901px) and (max-width: 1439px) {
+  .topbar .book-title { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar .tabs { margin-left: 12px; flex: none; }
+  .topbar .tab svg { display: none; }
+  .topbar .tab { padding: 0 9px; }
+  .topbar .book-search { min-width: 120px; }
+}
+/* 05.12, item 145: twelve slides - the dots get smaller on a phone so "Next" keeps its room. */
+@media (max-width: 640px) {
+  .guide-dots { gap: 5px; flex: 1 1 auto; justify-content: center; min-width: 0; }
+  .guide-dots button { width: 9px; height: 9px; }
+  .guide-nav .btn { padding: 8px 12px; flex: none; }
+}
