@@ -4,6 +4,7 @@ import {
   api,
   peek,
   sectionOf,
+  type BookSource,
   type ChapterBrief,
   type EntityKind,
   type Illustration,
@@ -116,10 +117,15 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
   const { t } = useI18n()
   const [item, setItem] = useState<Illustration | null>(null)
   const [text, setText] = useState('')
+  // The place of a moment put in by "Pick from the book": sent with the words, so the book is
+  // not searched for it again (owner's notes 03.12, item 136). An emptied field drops it.
+  const [source, setSource] = useState<BookSource | null>(null)
   const [busy, setBusy] = useState<'' | 'think' | 'draw'>('')
   const [size, setSize] = useState<ImageSize>('1:1')
   const [error, setError] = useState('')
   const [picking, setPicking] = useState(false)
+  // The words being answered came with their place in the book: nothing is looked for.
+  const [picked, setPicked] = useState(false)
   // References the user removed with the cross: not sent to the next drawings (item 58).
   const [skip, setSkip] = useState<string[]>([])
   // Pictures attached with the paperclip for the next drawing (item 82).
@@ -206,8 +212,11 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
     setBusy('think')
     setError('')
     setText('')
+    const from = source
+    setSource(null)
+    setPicked(Boolean(from))
     try {
-      const answered = await api.askIllustration(id, words)
+      const answered = await api.askIllustration(id, words, from ?? undefined)
       setItem(answered)
       setBusy('')
       if (!showPrompt) await draw(answered)
@@ -384,7 +393,9 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
                 ? t('images.drawing')
                 : item?.messages.some((m) => m.prompt)
                   ? t('images.reworking')
-                  : t('images.thinking')}
+                  : picked
+                    ? t('images.reading')
+                    : t('images.thinking')}
             </p>
           </Bubble>
         )}
@@ -393,8 +404,9 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
       {picking && (
         <BookPicker
           project={project}
-          onPick={(words) => {
+          onPick={(words, from) => {
             setText(words)
+            setSource(from)
             setPicking(false)
           }}
           onClose={() => setPicking(false)}
@@ -404,7 +416,10 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
       {/* The same field as in every dialogue, with the picture's aspect ratio (owner's notes 27.11, items 21 and 30). */}
       <Composer
         value={text}
-        onChange={setText}
+        onChange={(next) => {
+          setText(next)
+          if (!next.trim()) setSource(null)
+        }}
         onSend={send}
         placeholder={t('images.placeholder')}
         disabled={busy !== ''}
@@ -431,7 +446,7 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
 
 interface PickerProps {
   project: Project
-  onPick: (words: string) => void
+  onPick: (words: string, source: BookSource) => void
   onClose: () => void
 }
 
@@ -468,7 +483,13 @@ function BookPicker({ project, onPick, onClose }: PickerProps) {
           </div>
         )}
         {chapter && (
-          <ProposalList chapterId={chapter.id} confirm={false} onPick={(p) => onPick(p.summary || p.title)} />
+          <ProposalList
+            chapterId={chapter.id}
+            confirm={false}
+            onPick={(p) =>
+              onPick(p.summary || p.title, { chapter_id: chapter.id, paragraph_from: p.paragraph_from, paragraph_to: p.paragraph_to })
+            }
+          />
         )}
       </div>
     </div>

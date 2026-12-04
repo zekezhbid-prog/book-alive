@@ -535,6 +535,13 @@ export interface IllustrationMessage {
   card_refs: { entity_id: string; name: string; kind: EntityKind; image_ids: string[] }[]
 }
 
+/** Where text put in by "Pick from the book" comes from (owner's notes 03.12, item 136). */
+export interface BookSource {
+  chapter_id: string
+  paragraph_from: number
+  paragraph_to: number
+}
+
 export interface IllustrationBrief {
   id: string
   title: string
@@ -975,8 +982,8 @@ export const api = {
   renameIllustration: (id: string, title: string) =>
     request<Illustration>('PATCH', `/illustrations/${id}`, { title }),
   /** The user's words: the model answers with a question or a plan; nothing is drawn yet. */
-  askIllustration: (id: string, text: string) =>
-    request<Illustration>('POST', `/illustrations/${id}/ask`, { text }),
+  askIllustration: (id: string, text: string, source?: BookSource) =>
+    request<Illustration>('POST', `/illustrations/${id}/ask`, { text, source: source ?? null }),
   /** The pictures one card of the waiting plan is drawn from (item 137); the prompt follows. */
   chooseIllustrationRefs: (id: string, entity_id: string, image_ids: string[]) =>
     request<Illustration>('PUT', `/illustrations/${id}/references`, { entity_id, image_ids }),

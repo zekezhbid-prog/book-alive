@@ -14,7 +14,7 @@ from app.images import angles
 from app.images.generate import SIZES, ImageGenerationFailed, ImageModel, ImageModelNotConfigured
 from app.images.styles import style_key, style_prompt
 from app.llm.calls import BadModelOutput, ModelNotConfigured, TextModel
-from app.models import Illustration, Image, Project
+from app.models import Chapter, Illustration, Image, Project
 
 router = APIRouter(prefix="/api", tags=["illustrations"])
 
@@ -67,8 +67,19 @@ class IllustrationOut(IllustrationBrief):
     messages: list[Message]
 
 
+class Source(BaseModel):
+    """Where text put in by "Pick from the book" comes from (owner's notes 03.12, item 136)."""
+
+    chapter_id: str = Field(max_length=32)
+    paragraph_from: int = Field(ge=0)
+    paragraph_to: int = Field(ge=0)
+
+
 class AskRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
+    # Set when the text is a moment picked from a split chapter: its place is known, the
+    # book is not searched for it.
+    source: Source | None = None
 
 
 def _url(image_id: str) -> str:
@@ -211,7 +222,13 @@ def delete_illustration(illustration_id: str, session: SessionDep) -> None:
 def ask(illustration_id: str, body: AskRequest, session: SessionDep) -> IllustrationOut:
     """The user's words; the model answers with a question or a plan of the picture."""
     item, project = _item(session, illustration_id)
-    _say(session, item, {"role": "user", "text": body.text.strip()})
+    said: dict = {"role": "user", "text": body.text.strip()}
+    if body.source is not None:
+        chapter = session.get(Chapter, body.source.chapter_id)
+        if chapter is None or chapter.project_id != project.id or chapter.private:
+            raise HTTPException(404, "chapter_not_found")
+        said["source"] = body.source.model_dump()
+    _say(session, item, said)
     try:
         model = TextModel(session, project.id, "prompts")
     except ModelNotConfigured as exc:

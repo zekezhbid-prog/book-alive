@@ -373,3 +373,42 @@ def test_the_user_picks_a_card_s_references_for_the_plan(client, project, monkey
     monkeypatch.setattr("app.api.illustrations.ImageModel", Painter)
     client.post(f"{url}/draw", json={})
     assert drawn == [("the figure from reference 1 stands by the mill wheel at dawn.", 1)]
+
+
+def test_a_passage_picked_from_a_split_chapter_is_not_searched_again(
+    client, session, project, monkeypatch
+):
+    """Owner's notes 03.12, item 136: text put in by "Pick from the book" brings its place
+    along; the book is not searched for it, later remarks keep that passage, and only a plain
+    request to search looks in the book again."""
+    plan = {"chapter": "", "cast": [], "say": "Рисую.", "prompt": "A mill at dawn."}
+    seen = []
+
+    class Plans(Planner):
+        def invoke_json(self, operation, messages, schema):
+            seen.append(messages[1].content)
+            return schema.model_validate(plan)
+
+    queries = []
+    monkeypatch.setattr("app.api.illustrations.TextModel", Plans)
+    monkeypatch.setattr(illustrations, "search", lambda s, p, text, **k: queries.append(text) or [])
+    monkeypatch.setattr(illustrations, "index_project", lambda *a: queries.append("index") or 0)
+    url = f"/api/illustrations/{client.post(f'/api/projects/{project.id}/illustrations').json()['id']}"
+    chapter = project.chapters[0]
+    chapter.text = "Мельница\n\nЛана шла к мельнице."
+    session.merge(chapter)
+    session.commit()
+    source = {"chapter_id": chapter.id, "paragraph_from": 1, "paragraph_to": 1}
+
+    assert (
+        client.post(
+            f"{url}/ask", json={"text": "у мельницы", "source": {**source, "chapter_id": "nope"}}
+        ).status_code
+        == 404
+    )
+    client.post(f"{url}/ask", json={"text": "у мельницы", "source": source})
+    assert queries == [] and "[Мельница]\nЛана шла к мельнице." in seen[-1]
+    client.post(f"{url}/ask", json={"text": "темнее"})
+    assert queries == [] and "[Мельница]\nЛана шла к мельнице." in seen[-1]
+    client.post(f"{url}/ask", json={"text": "найди в книге, где идёт дождь"})
+    assert queries == ["index", "найди в книге, где идёт дождь"]

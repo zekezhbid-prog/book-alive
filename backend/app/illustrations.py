@@ -18,7 +18,7 @@ from app.images.styles import style_key, style_prompt
 from app.llm.calls import TextModel
 from app.models import KIND_CHARACTER, Entity, Illustration, Image, Project
 from app.rag.index import index_project, search
-from app.scenes.service import _mentions, is_heading
+from app.scenes.service import _mentions, is_heading, paragraphs_of
 
 PLAN_SYSTEM = """You help an author make an illustration of their book. You get the \
 conversation so far, passages of the book found for the request and the cards of those \
@@ -133,21 +133,44 @@ def _opening(messages: list[dict]) -> str:
     return " ".join(asked)
 
 
+def _picked_passage(project: Project, messages: list[dict]) -> str | None:
+    """The passage of a moment picked from a split chapter (owner's notes 03.12, item 136):
+    its place came with it, so the book is not searched for it, nor for later remarks; a
+    plain request to search the book (item 81) looks again."""
+    last = messages[-1] if messages else {}
+    planned = any(m["role"] == "assistant" and m.get("prompt") for m in messages)
+    if not last.get("source") and planned and SEARCH_ASKED.search(last.get("text", "")):
+        return None
+    source = next(
+        (m["source"] for m in reversed(messages) if m["role"] == "user" and m.get("source")), None
+    )
+    chapter = next((c for c in project.chapters if source and c.id == source["chapter_id"]), None)
+    if chapter is None or chapter.private:
+        return None
+    rows = paragraphs_of(chapter)[source["paragraph_from"] : source["paragraph_to"] + 1]
+    text = "\n".join(r for r in rows if not is_heading(r, project.title, chapter.title))
+    return f"[{chapter.title}]\n{text}"
+
+
 def plan(session: Session, model: TextModel, project: Project, item: Illustration) -> dict:
     """The next assistant message: a question, or a plan with the prompt and references."""
     asked = " ".join(m["text"] for m in item.messages if m["role"] == "user")
-    index_project(session, project)
-    passages = search(session, project.id, _query(item.messages), limit=6)
-    titles = {c.id: c.title for c in project.chapters}
-    found = "\n\n".join(
-        f"[{p.chapter_title or titles.get(p.chapter_id, '')}]\n"
-        + "\n".join(
-            line
-            for line in p.text.split("\n\n")
-            if not is_heading(line, project.title, p.chapter_title)
+    picked = _picked_passage(project, item.messages)
+    if picked is not None:
+        found = picked
+    else:
+        index_project(session, project)
+        passages = search(session, project.id, _query(item.messages), limit=6)
+        titles = {c.id: c.title for c in project.chapters}
+        found = "\n\n".join(
+            f"[{p.chapter_title or titles.get(p.chapter_id, '')}]\n"
+            + "\n".join(
+                line
+                for line in p.text.split("\n\n")
+                if not is_heading(line, project.title, p.chapter_title)
+            )
+            for p in passages
         )
-        for p in passages
-    )
     key = style_key(project)
     cards = _cards(session, project, f"{asked}\n{found}")
     card_lines = [

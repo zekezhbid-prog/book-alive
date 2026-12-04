@@ -694,6 +694,7 @@ export const by: Record<string, string> = {
   'images.missing.hint': 'Адкрыць картку, каб зрабіць рэферэнс',
   'images.draw': 'Намаляваць',
   'images.thinking': 'Шукаю гэтае месца ў кнізе…',
+  'images.reading': 'Чытаю выбранае месца кнігі…',
   'images.reworking': 'Праўлю промпт…',
   'images.drawing': 'Малюю…',
   'images.placeholder': 'Што намаляваць ці што паправіць',
