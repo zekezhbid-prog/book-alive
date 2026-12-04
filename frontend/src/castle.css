@@ -881,3 +881,14 @@ body::before, body::after { bottom: auto; height: 100vh; height: 100lvh; }
   background-image: linear-gradient(45deg, transparent 50%, var(--accent) 50%), linear-gradient(135deg, var(--accent) 50%, transparent 50%);
   background-position: right 14px center, right 9px center; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
 }
+
+/* ---------- 03.12, items 138 and 142: one link style for "missing" and the prompt's language ---------- */
+.link-button { text-decoration: none; border-radius: 2px; }
+.link-button:hover, .link-button:focus-visible { color: var(--gold-light); background: var(--accent-soft); outline: none; }
+.lang-links { flex: none; white-space: nowrap; display: inline-flex; align-items: baseline; gap: 10px; font-size: 13px; font-weight: 600; letter-spacing: 0.5px; }
+.lang-links .link-button { padding: 0 2px; }
+/* The shown language is plain text; the other one is a gold link. */
+.lang-links .link-button.active { color: var(--text); cursor: default; }
+.lang-links .link-button.active:hover { background: none; }
+/* The "missing" row reads the same in the scene's references, its dialogue and "Pictures". */
+p.lacks { font: 14px/1.5 var(--sans); color: var(--muted); }

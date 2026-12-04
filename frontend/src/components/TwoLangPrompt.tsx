@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useI18n } from '../i18n'
+import { LangSwitch } from './DrawDialog'
 
 interface Props {
   english: string
@@ -26,14 +27,7 @@ export function TwoLangPrompt({ english, onEnglish, local, onLocal, both, busy, 
     <div className="two-lang">
       {both && (
         <div className="row two-lang-switch">
-          <div className="segmented small" role="group" aria-label={t('generate.prompt.lang')}>
-            <button className={showLocal ? '' : 'active'} aria-pressed={!showLocal} onClick={() => setHalf('english')}>
-              English
-            </button>
-            <button className={showLocal ? 'active' : ''} aria-pressed={showLocal} onClick={() => setHalf('local')}>
-              {t('generate.prompt.lang.local')}
-            </button>
-          </div>
+          <LangSwitch local={showLocal} onLocal={(on) => setHalf(on ? 'local' : 'english')} />
           {busy && <span className="faint small">{t('generate.prompt.translating')}</span>}
         </div>
       )}

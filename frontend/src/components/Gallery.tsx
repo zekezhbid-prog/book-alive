@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, IMAGE_SIZES, type ChapterBrief, type EntityKind, type ImageInfo, type ImageSize } from '../api'
 import { errorText, useI18n } from '../i18n'
 import { PencilIcon, SparklesIcon, TrashIcon, UploadIcon } from './icons'
@@ -59,8 +60,21 @@ export default function Gallery({ projectId, entityId, kind, name, hasStyle, onC
     if (await askDelete(t('gallery.delete.confirm'))) api.deleteImage(image.id).then(changed, fail)
   }
   // The references window: every base view and picture in context, drawn or put in there.
-  const [dialog, setDialog] = useState(false)
-  const closeDialog = useCallback(() => setDialog(false), [])
+  // `?refs=1` opens it at once: a "missing" link elsewhere leads here (owner's notes 03.12, item 142).
+  const [params, setParams] = useSearchParams()
+  const [dialog, setDialog] = useState(() => Boolean(entityId) && params.has('refs'))
+  const closeDialog = useCallback(() => {
+    setDialog(false)
+    setParams(
+      (now) => {
+        if (!now.has('refs')) return now
+        const next = new URLSearchParams(now)
+        next.delete('refs')
+        return next
+      },
+      { replace: true },
+    )
+  }, [setParams])
 
   // On a card: the pictures in one row right under the name, nothing to unfold; drawing and
   // putting in happen in the references window behind "Edit" (owner's notes, 24.11.2026).

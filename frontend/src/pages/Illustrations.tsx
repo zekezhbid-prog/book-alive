@@ -20,6 +20,7 @@ import { useShowPrompt } from '../showPrompt'
 import CardGrid from '../components/CardGrid'
 import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold, type RefItem } from '../components/DrawDialog'
 import { HelpButton } from '../components/HelpButton'
+import { MissingLinks } from '../components/MissingLinks'
 import { errorText, useI18n } from '../i18n'
 import { ask, askDelete } from '../dialogs'
 import IconButton from '../components/IconButton'
@@ -156,8 +157,9 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
     end.current?.scrollIntoView({ block: 'end' })
   }, [item, busy])
 
+  // The card with its references window open, to make what the picture lacks (item 142).
   const openCard = (who: { entity_id: string; kind: string }) =>
-    navigate(`/projects/${project.id}/${sectionOf(who.kind as EntityKind)}/${who.entity_id}`)
+    navigate(`/projects/${project.id}/${sectionOf(who.kind as EntityKind)}/${who.entity_id}?refs=1`)
 
   /** Draws the last plan. Cards of it without a reference are named first (owner's notes
    * 27.11): "No" opens the first such card to make one, and the plan waits for "Draw". */
@@ -332,21 +334,14 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
             {m.image_url && <DrawnPicture url={m.image_url} urls={drawn} />}
             {waiting && n === item.messages.length - 1 && !busy && (
               <>
-                {m.missing.length > 0 && (
-                  <div className="quick-replies">
-                    <span className="small muted">{t('images.missing.title')}</span>
-                    {m.missing.map((who) => (
-                      <button
-                        key={who.entity_id}
-                        className="quick-reply dim"
-                        title={t('images.missing.hint')}
-                        onClick={() => openCard(who)}
-                      >
-                        {who.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <MissingLinks
+                  label={t('images.missing.title')}
+                  missing={m.missing}
+                  onPick={(entityId) => {
+                    const who = m.missing.find((o) => o.entity_id === entityId)
+                    if (who) openCard(who)
+                  }}
+                />
                 {/* Ready answers in the gold of the chat's source numbers (owner's notes 27.11, item 21). */}
                 <div className="quick-replies">
                   <button className="quick-reply" onClick={drawAgain}>

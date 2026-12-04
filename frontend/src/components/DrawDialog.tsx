@@ -35,19 +35,28 @@ export function DrawnPicture({ url, urls }: { url: string; urls: string[] }) {
 }
 
 /** The prompt's language: English, which the image model gets, or the interface's
- *  (owner's notes 29.11, item 75: the same switch wherever a prompt is shown). */
+ *  (owner's notes 29.11, item 75: the same switch wherever a prompt is shown). Two-letter
+ *  links in the gold of the "missing" links, the chosen one bright (03.12, item 138); every
+ *  prompt with a language switch uses this one component. */
 export function LangSwitch({ local, onLocal }: { local: boolean; onLocal: (local: boolean) => void }) {
   const { t, lang } = useI18n()
   if (lang === 'en') return null
+  const option = (on: boolean, code: string, name: string) => (
+    <button
+      type="button"
+      className={`link-button${on === local ? ' active' : ''}`}
+      aria-pressed={on === local}
+      title={name}
+      onClick={() => on !== local && onLocal(on)}
+    >
+      {code}
+    </button>
+  )
   return (
-    <div className="segmented small" role="group" aria-label={t('generate.prompt.lang')}>
-      <button className={local ? '' : 'active'} aria-pressed={!local} onClick={() => onLocal(false)}>
-        EN
-      </button>
-      <button className={local ? 'active' : ''} aria-pressed={local} onClick={() => onLocal(true)}>
-        {t('generate.prompt.lang.local')}
-      </button>
-    </div>
+    <span className="lang-links" role="group" aria-label={t('generate.prompt.lang')}>
+      {option(true, lang.toUpperCase(), t('generate.prompt.lang.local'))}
+      {option(false, 'EN', 'English')}
+    </span>
   )
 }
 

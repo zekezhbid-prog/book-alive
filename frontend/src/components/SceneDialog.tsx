@@ -8,6 +8,7 @@ import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold, type RefItem } fr
 import { CopyIcon, PaperclipIcon, RefreshIcon } from './icons'
 import { useShowPrompt } from '../showPrompt'
 import IconButton from './IconButton'
+import { MissingLinks } from './MissingLinks'
 
 type Busy = '' | 'prompt' | 'frame' | 'enrich' | 'apply' | 'upload'
 
@@ -313,21 +314,7 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
           {scene.references.length === 0 && !scene.missing.length && (
             <p className="small faint">{t('scene.chat.no_refs')}</p>
           )}
-          {scene.missing.length > 0 && (
-            <p className="small lacks">
-              {t('scene.chat.lacks')}{' '}
-              {scene.missing
-                .filter((m, i) => scene.missing.findIndex((o) => o.entity_id === m.entity_id) === i)
-                .map((m, i) => (
-                  <span key={m.entity_id}>
-                    {i > 0 && ', '}
-                    <button className="link-button" title={t('scene.missing.hint')} onClick={() => onAddReference(m.entity_id)}>
-                      {m.name}
-                    </button>
-                  </span>
-                ))}
-            </p>
-          )}
+          <MissingLinks label={t('scene.chat.lacks')} missing={scene.missing} onPick={onAddReference} />
         </Bubble>
         {lines.map(line)}
         {said && (

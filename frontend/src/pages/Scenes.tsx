@@ -17,6 +17,7 @@ import CardGrid, { type Tile } from '../components/CardGrid'
 import EpisodeView from '../components/EpisodeView'
 import { RefThumbs } from '../components/DrawDialog'
 import { ReferenceChat } from '../components/ReferenceChat'
+import { MissingLinks } from '../components/MissingLinks'
 import SceneExport from '../components/SceneExport'
 import { SceneDialog } from '../components/SceneDialog'
 import SceneEdit from '../components/SceneEdit'
@@ -571,11 +572,16 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
       {!scene.participants.length ? (
         <p className="scene-status ok small">✓ {t('scene.status.refs.none')}</p>
       ) : scene.missing.length ? (
-        <p className="scene-status small">
-          {t('scene.status.refs.missing', {
-            names: [...new Set(scene.missing.map((m) => m.name))].join(', '),
-          })}
-        </p>
+        // Every name opens its card's references window (owner's notes 03.12, items 140, 142).
+        <MissingLinks
+          className="scene-status"
+          label={t('scene.status.refs.lacks')}
+          missing={scene.missing}
+          onPick={(entityId) => {
+            const who = scene.participants.find((p) => p.id === entityId)
+            if (who) void addFor(who)
+          }}
+        />
       ) : (
         <p className="scene-status ok small">✓ {t('scene.status.refs.ok')}</p>
       )}
