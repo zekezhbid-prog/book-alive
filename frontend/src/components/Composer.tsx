@@ -68,8 +68,10 @@ export function Composer({
   // The caller may focus the field (for example, "Fix" in the references window).
   useImperativeHandle(fieldRef, () => box.current as HTMLTextAreaElement, [])
   const canSend = !disabled && !sendDisabled
+  // A drawing dialogue (it has the aspect ratio) carries many tools: its field takes the whole
+  // width above them, so a long text is not squeezed into a column (owner's notes 03.12, item 135).
   return (
-    <div className={`composer${disabled ? ' off' : ''}`}>
+    <div className={`composer${size ? ' stacked' : ''}${disabled ? ' off' : ''}`}>
       <div className="composer-field">
         {attachments.length > 0 && <RefThumbs items={attachments} onRemove={onDetach} disabled={disabled} />}
         <textarea

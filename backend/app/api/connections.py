@@ -165,6 +165,17 @@ def delete_connection(connection_id: str, session: SessionDep) -> None:
     session.commit()
 
 
+def _refused(exc: Exception) -> bool:
+    """403: the service turns the request away whatever the key (owner's notes 03.12, item 132).
+
+    OpenRouter does so for every request from a server in some countries, even without a key,
+    so the user gets a plain explanation instead of a bare status code.
+    """
+    response = getattr(exc, "response", None)
+    status = getattr(exc, "status_code", None) or getattr(response, "status_code", None)
+    return status == 403
+
+
 @router.get("/connections/{connection_id}/models")
 def connection_models(connection_id: str, session: SessionDep) -> list[ModelOut]:
     connection = _connection(session, connection_id)
@@ -172,6 +183,8 @@ def connection_models(connection_id: str, session: SessionDep) -> list[ModelOut]
     try:
         models = registry.list_models(connection)
     except httpx.HTTPStatusError as exc:
+        if _refused(exc):
+            raise HTTPException(502, "provider_refused: HTTP 403") from exc
         raise HTTPException(502, f"provider_error: HTTP {exc.response.status_code}") from exc
     except KeyUnreadable as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -191,6 +204,8 @@ def test_connection(connection_id: str, body: TestRequest, session: SessionDep) 
     except KeyUnreadable as exc:
         raise HTTPException(409, str(exc)) from exc
     except Exception as exc:
+        if _refused(exc):
+            raise HTTPException(502, "provider_refused: HTTP 403") from exc
         raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
     usage = answer.usage_metadata or {}
     return TestResult(

@@ -863,6 +863,7 @@ export const by: Record<string, string> = {
   'error.no_next_chapter': 'Гэта апошні раздзел.',
   'error.bad_base_url': 'Адрас павінен пачынацца з http:// або https://',
   'error.provider_error': 'Сервіс адказаў памылкай: {detail}',
+  'error.provider_refused': 'Сервіс не прымае запыты з гэтага сервера (HTTP 403): звычайна ён закрыты для краіны, дзе стаіць сервер. Ключ тут ні пры чым. Выберыце іншае падключэнне.',
   'error.text_model_not_configured':
     'Не абрана мадэль для тэксту. Адкрыйце Налады і абярыце падключэнне і мадэль.',
   'error.analysis_already_running': 'Па гэтым праекце ўжо ідзе пошук. Дачакайцеся яго канца.',

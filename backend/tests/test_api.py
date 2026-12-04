@@ -211,3 +211,38 @@ def test_show_prompt_setting_is_kept(client):
     assert client.get("/api/settings").json()["image_show_prompt"] == ""
     client.put("/api/settings", json={"image_show_prompt": "off"})
     assert client.get("/api/settings").json()["image_show_prompt"] == "off"
+
+
+def test_a_service_that_refuses_the_server_gets_its_own_error(client, monkeypatch):
+    """403 from a service that turns away the server's address (owner's notes 03.12, item 132)."""
+    import httpx
+
+    from app.llm import registry
+
+    conn = client.post(
+        "/api/connections",
+        json={"name": "Router", "base_url": "https://example.test/v1", "api_key": "sk-x-0403"},
+    ).json()["id"]
+    request = httpx.Request("GET", "https://example.test/v1/models")
+
+    def refuse(_connection):
+        response = httpx.Response(403, request=request, text="Access denied by security policy")
+        raise httpx.HTTPStatusError("403", request=request, response=response)
+
+    monkeypatch.setattr(registry, "list_models", refuse)
+    response = client.get(f"/api/connections/{conn}/models")
+    assert response.status_code == 502
+    assert response.json()["detail"].startswith("provider_refused")
+
+    class Denied(Exception):
+        status_code = 403
+
+    class Model:
+        def invoke(self, _messages):
+            raise Denied("Access denied by security policy")
+
+    monkeypatch.setattr(registry, "chat_model", lambda _c, _m: Model())
+    response = client.post(f"/api/connections/{conn}/test", json={"model": "m"})
+    assert response.status_code == 502
+    assert response.json()["detail"].startswith("provider_refused")
+    client.delete(f"/api/connections/{conn}")

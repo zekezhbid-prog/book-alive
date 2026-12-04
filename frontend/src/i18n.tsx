@@ -1169,6 +1169,7 @@ const ru = {
   'error.no_next_chapter': 'Это последняя глава.',
   'error.bad_base_url': 'Адрес должен начинаться с http:// или https://',
   'error.provider_error': 'Сервис ответил ошибкой: {detail}',
+  'error.provider_refused': 'Сервис не принимает запросы с этого сервера (HTTP 403): обычно он закрыт для страны, где стоит сервер. Ключ тут ни при чём. Выберите другое подключение.',
   'error.text_model_not_configured':
     'Не выбрана модель для текста. Откройте Настройки и выберите подключение и модель.',
   'error.analysis_already_running': 'По этому проекту уже идёт поиск. Дождитесь его окончания.',
@@ -2371,6 +2372,7 @@ const en: Record<keyof typeof ru, string> = {
   'error.no_next_chapter': 'This is the last chapter.',
   'error.bad_base_url': 'The address must start with http:// or https://',
   'error.provider_error': 'The service returned an error: {detail}',
+  'error.provider_refused': 'The service does not accept requests from this server (HTTP 403): it is usually closed to the country the server is in. The key is not the cause. Pick another connection.',
   'error.text_model_not_configured':
     'No text model is selected. Open Settings and choose a connection and a model.',
   'error.analysis_already_running':

@@ -15,7 +15,7 @@ import ProjectHeader from '../components/ProjectHeader'
 import { Composer } from '../components/Composer'
 import { ProposalList } from '../components/SceneProposals'
 import { zoomLink } from '../components/Lightbox'
-import { BoldPlusIcon, BookIcon, PaperclipIcon, TrashIcon } from '../components/icons'
+import { BookIcon, PaperclipIcon, TrashIcon } from '../components/icons'
 import { useShowPrompt } from '../showPrompt'
 import CardGrid from '../components/CardGrid'
 import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold, type RefItem } from '../components/DrawDialog'
@@ -64,13 +64,8 @@ export default function Illustrations() {
             <h1>{t('images.title')}</h1>
             <p className="muted">{t('images.hint')}</p>
           </div>
-          {/* A "+" without words; the section has no close button, it closes by going to
-              another one (owner's notes 27.11, items 26 and 27). */}
-          {illustrationId && (
-            <button className="btn primary icon" title={t('images.add')} aria-label={t('images.add')} onClick={add}>
-              <BoldPlusIcon />
-            </button>
-          )}
+          {/* No "+" inside a picture (owner's notes 03.12, item 134): a new one is made from
+              the first tile of the list. */}
           <HelpButton title={t('images.title')} paragraphs={[t('images.help')]} />
         </div>
         {error && <p className="error">{error}</p>}

@@ -12,6 +12,7 @@ import PageClose from "../components/PageClose";
 import Modal, { ModalActions } from "../components/Modal";
 import { setShowPrompt } from "../showPrompt";
 import { StyleSettings } from "./Style";
+import { ModelSelect } from "../components/ModelSelect";
 
 // The sections of Settings, in their order. "Style" belongs to a project and shows only
 // when Settings are opened from one (owner's notes 28.11, items 54 and 57).
@@ -497,32 +498,33 @@ function ModelPicker({
             ))}
           </select>
         </label>
-        <label className="field grow">
+        <div className="field grow">
           {t("settings.model")}
-          <select
-            className="input"
+          <ModelSelect
             value={model}
             disabled={!known || !models}
-            onChange={(e) => onChange(connectionId, e.target.value)}
-          >
-            <option value="">
-              {models || !known
+            placeholder={
+              models || !known
                 ? t("settings.model.none")
-                : t("settings.models.loading")}
-            </option>
-            {/* Keep the saved model selectable even when a filter hides it. */}
-            {model && !(models ?? []).some((m) => m.id === model) && (
-              <option value={model}>{model}</option>
-            )}
-            {visible.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name || m.id}
-                {m.free ? ` · ${t("settings.free")}` : ""}
-                {m.vision && kind === "text" ? ` · ${t("settings.vision")}` : ""}
-              </option>
-            ))}
-          </select>
-        </label>
+                : t("settings.models.loading")
+            }
+            options={[
+              // Keep the saved model selectable even when a filter hides it.
+              ...(model && !(models ?? []).some((m) => m.id === model)
+                ? [{ id: model, name: model, tags: [] }]
+                : []),
+              ...visible.map((m) => ({
+                id: m.id,
+                name: m.name || m.id,
+                tags: [
+                  ...(m.free ? [t("settings.free")] : []),
+                  ...(m.vision && kind === "text" ? [t("settings.vision")] : []),
+                ],
+              })),
+            ]}
+            onChange={(id) => onChange(connectionId, id)}
+          />
+        </div>
       </div>
       {known && models && (
         <div className="row wrap small muted">
