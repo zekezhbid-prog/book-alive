@@ -531,6 +531,8 @@ export interface IllustrationMessage {
   image_id: string
   /** Cards of a plan with no picture to draw them from, as they are now. */
   missing: { entity_id: string; name: string; kind: string }[]
+  /** The waiting plan's cards and the pictures it takes from each (owner's notes 03.12, item 137). */
+  card_refs: { entity_id: string; name: string; kind: EntityKind; image_ids: string[] }[]
 }
 
 export interface IllustrationBrief {
@@ -975,6 +977,9 @@ export const api = {
   /** The user's words: the model answers with a question or a plan; nothing is drawn yet. */
   askIllustration: (id: string, text: string) =>
     request<Illustration>('POST', `/illustrations/${id}/ask`, { text }),
+  /** The pictures one card of the waiting plan is drawn from (item 137); the prompt follows. */
+  chooseIllustrationRefs: (id: string, entity_id: string, image_ids: string[]) =>
+    request<Illustration>('PUT', `/illustrations/${id}/references`, { entity_id, image_ids }),
   /** `previous_id`: the picture before, attached; `skip_ids`: references removed (item 58). */
   /** `reference_ids`: pictures attached with the paperclip (item 82). */
   drawIllustration: (id: string, size: ImageSize | '' = '', previous_id = '', skip_ids: string[] = [], reference_ids: string[] = [], image_model = '') =>

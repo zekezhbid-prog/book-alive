@@ -21,6 +21,7 @@ import CardGrid from '../components/CardGrid'
 import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold, type RefItem } from '../components/DrawDialog'
 import { HelpButton } from '../components/HelpButton'
 import { MissingLinks } from '../components/MissingLinks'
+import { CardRefRows } from '../components/CardRefs'
 import { errorText, useI18n } from '../i18n'
 import { ask, askDelete } from '../dialogs'
 import IconButton from '../components/IconButton'
@@ -255,11 +256,24 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
   const waiting = item?.messages.length ? item.messages[item.messages.length - 1].prompt !== '' : false
   // Above the field: the waiting plan's card pictures and the picture drawn last (item 58).
   const previous = [...(item?.messages ?? [])].reverse().find((m) => m.image_id)?.image_id ?? ''
-  const planned = waiting && item ? item.messages[item.messages.length - 1].reference_ids : []
+  const plan = waiting && item ? item.messages[item.messages.length - 1] : null
+  const planned = plan?.reference_ids ?? []
+  // The cards' pictures are shown card by card under the prompt (item 137); the folded strip
+  // keeps the picture drawn before and any reference of an older plan without cards.
+  const byCard = new Set((plan?.card_refs ?? []).flatMap((c) => c.image_ids))
   const strip = [
-    ...planned.map((ref) => ({ id: ref, url: `/api/images/${ref}/file` })),
+    ...planned.filter((ref) => !byCard.has(ref)).map((ref) => ({ id: ref, url: `/api/images/${ref}/file` })),
     ...(previous && !planned.includes(previous) ? [{ id: previous, url: `/api/images/${previous}/file`, previous: true }] : []),
   ].filter((ref) => !skip.includes(ref.id))
+  // A cross or a pick in the cards' rows: the plan's prompt is written again at once.
+  const chooseRefs = async (entityId: string, imageIds: string[]) => {
+    setError('')
+    try {
+      setItem(await api.chooseIllustrationRefs(id, entityId, imageIds))
+    } catch (e) {
+      setError(errorText(t, e))
+    }
+  }
 
   return (
     <section className="stack illustration-chat">
@@ -319,10 +333,20 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
               />
             )}
             {m.prompt && waiting && n === item.messages.length - 1 && (
-              <RefFold items={strip} disabled={busy !== ''} onRemove={(ref) => setSkip((had) => [...had, ref])} />
+              <>
+                <CardRefRows
+                  projectId={project.id}
+                  cards={m.card_refs.filter((c) => !m.missing.some((x) => x.entity_id === c.entity_id))}
+                  disabled={busy !== ''}
+                  onChoose={(entityId, ids) => void chooseRefs(entityId, ids)}
+                  onOpenCard={openCard}
+                />
+                <RefFold items={strip} disabled={busy !== ''} onRemove={(ref) => setSkip((had) => [...had, ref])} />
+              </>
             )}
-            {/* Item 80: a drawn picture does not repeat the references it was drawn from. */}
-            {m.reference_urls.length > 0 && !m.image_url && (
+            {/* Item 80: a drawn picture does not repeat the references it was drawn from; the
+                waiting plan shows them card by card above (item 137). */}
+            {m.reference_urls.length > 0 && !m.image_url && !(waiting && n === item.messages.length - 1) && (
               <div className="used-refs">
                 {m.reference_urls.map((url, k) => (
                   <a key={url} {...zoomLink(m.reference_urls, k)}>

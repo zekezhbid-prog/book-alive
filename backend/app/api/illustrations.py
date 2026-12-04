@@ -25,6 +25,21 @@ class Missing(BaseModel):
     kind: str
 
 
+class CardRefs(BaseModel):
+    """A card of the waiting plan and the pictures it is drawn from (owner's notes 03.12,
+    item 137): the user removes one with a cross or picks others."""
+
+    entity_id: str
+    name: str
+    kind: str
+    image_ids: list[str]
+
+
+class ChooseRefsIn(BaseModel):
+    entity_id: str = Field(max_length=32)
+    image_ids: list[str] = Field(default_factory=list, max_length=20)
+
+
 class Message(BaseModel):
     role: str
     text: str = ""
@@ -38,6 +53,7 @@ class Message(BaseModel):
     image_id: str = ""
     # Cards of a plan with no picture to draw them from, as they are now (owner's notes 27.11).
     missing: list[Missing] = Field(default_factory=list)
+    card_refs: list[CardRefs] = Field(default_factory=list)
 
 
 class IllustrationBrief(BaseModel):
@@ -91,10 +107,29 @@ def _full(session: SessionDep, item: Illustration) -> IllustrationOut:
                 ]
                 if m.get("prompt") and n == len(item.messages) - 1
                 else [],
+                card_refs=_card_refs(session, m)
+                if m.get("prompt") and n == len(item.messages) - 1
+                else [],
             )
             for n, m in enumerate(item.messages)
         ],
     )
+
+
+def _card_refs(session: SessionDep, message: dict) -> list[CardRefs]:
+    """Each card of a plan with the pictures the plan takes from it; a plan made before the
+    record of them is read from its pictures' cards."""
+    by_card = message.get("card_ref_ids")
+    if by_card is None:
+        by_card = {}
+        for image_id in message.get("reference_ids", []):
+            image = session.get(Image, image_id)
+            if image is not None and image.entity_id:
+                by_card.setdefault(image.entity_id, []).append(image_id)
+    return [
+        CardRefs(entity_id=c.id, name=c.name, kind=c.kind, image_ids=by_card.get(c.id, []))
+        for c in service.cast_of(session, message)
+    ]
 
 
 def _item(session: SessionDep, illustration_id: str) -> tuple[Illustration, Project]:
@@ -214,6 +249,38 @@ class DrawIn(BaseModel):
         return value
 
 
+@router.put("/illustrations/{illustration_id}/references")
+def choose_references(
+    illustration_id: str, body: ChooseRefsIn, session: SessionDep
+) -> IllustrationOut:
+    """The pictures one card of the waiting plan is drawn from, picked by the user (owner's
+    notes 03.12, item 137); the prompt is written again with them at once. An empty list
+    leaves the card without a reference."""
+    item, project = _item(session, illustration_id)
+    last = item.messages[-1] if item.messages else {}
+    if not (last.get("prompt") and last.get("template")):
+        raise HTTPException(409, "no_plan_yet")
+    if body.entity_id not in last.get("cast_ids", []):
+        raise HTTPException(404, "entity_not_found")
+    chosen = {**last.get("chosen", {}), body.entity_id: body.image_ids}
+    prompt, references, by_card = service.fill_by_card(
+        project, last["template"], service.cast_of(session, last), chosen=chosen
+    )
+    item.messages = [
+        *item.messages[:-1],
+        {
+            **last,
+            "prompt": prompt,
+            "reference_ids": [r.id for r in references],
+            "card_ref_ids": {c: [p.id for p in pics] for c, pics in by_card.items()},
+            # Only the pictures actually there are kept as the choice.
+            "chosen": {**chosen, body.entity_id: [p.id for p in by_card.get(body.entity_id, [])]},
+        },
+    ]
+    session.commit()
+    return _full(session, item)
+
+
 @router.post("/illustrations/{illustration_id}/draw")
 def draw(illustration_id: str, session: SessionDep, body: DrawIn | None = None) -> IllustrationOut:
     """Draws the last plan with its references."""
@@ -240,12 +307,24 @@ def draw(illustration_id: str, session: SessionDep, body: DrawIn | None = None) 
         raise HTTPException(409, str(exc)) from exc
     if last.get("template"):
         # The references are taken again: one made after the plan counts.
-        prompt, references = service.fill(
-            project, last["template"], service.cast_of(session, last), skip, limit
+        prompt, references, by_card = service.fill_by_card(
+            project,
+            last["template"],
+            service.cast_of(session, last),
+            skip,
+            limit,
+            chosen=last.get("chosen"),
         )
         # A new list of new dicts: a JSON column is saved only when its value changes.
         item.messages = [
-            {**m, "prompt": prompt, "reference_ids": [r.id for r in references]} if m is last else m
+            {
+                **m,
+                "prompt": prompt,
+                "reference_ids": [r.id for r in references],
+                "card_ref_ids": {c: [p.id for p in pics] for c, pics in by_card.items()},
+            }
+            if m is last
+            else m
             for m in item.messages
         ]
         session.commit()

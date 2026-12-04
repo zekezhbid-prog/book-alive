@@ -909,3 +909,23 @@ p.lacks { font: 14px/1.5 var(--sans); color: var(--muted); }
 /* 03.12, item 141: the final video prompt above the scene's dialogue. */
 .scene-final-prompt { padding: 10px 14px; border: 1px solid var(--line-2); border-radius: var(--radius); background: rgba(0, 0, 0, 0.25); }
 .scene-final-prompt .prompt-full { white-space: pre-wrap; }
+
+/* ---------- 03.12, item 137: a plan's references card by card, and the card's picture picker ---------- */
+.card-refs { gap: 8px; }
+.card-refs-row { display: flex; flex-direction: column; gap: 4px; }
+.card-refs-pics { gap: 6px; flex-wrap: wrap; align-items: center; }
+.card-refs-pics .ref-thumbs { padding: 0; }
+.card-refs-add { width: 44px; height: 44px; border: 1px dashed var(--accent-line); border-radius: var(--radius-sm); color: var(--accent); background: transparent; }
+.card-picker { width: min(720px, 100%); }
+.card-picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.card-picker-item { position: relative; padding: 0; border: 2px solid transparent; border-radius: var(--radius-sm); background: none; cursor: pointer; overflow: hidden; }
+.card-picker-item img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; }
+.card-picker-item.on { border-color: var(--accent); }
+.card-picker-item .ref-check-box { position: absolute; top: 6px; right: 6px; }
+.card-picker-item.on .ref-check-box::after {
+  content: ''; position: absolute; left: 5px; top: 0; width: 7px; height: 13px;
+  border: solid rgba(255, 244, 220, 0.95); border-width: 0 3px 3px 0; transform: rotate(45deg);
+}
+.card-refs .btn.card-refs-add, .card-refs .btn.card-refs-add:hover { width: 44px; height: 44px; min-width: 44px; border: 1px dashed var(--accent-line); background: transparent; box-shadow: none; color: var(--accent); }
+.card-refs-pics .link-button { text-align: left; flex: 1 1 12rem; font: 14px/1.4 var(--sans); }
+.link-button { text-align: left; }

@@ -288,3 +288,88 @@ def test_pictures_attached_in_the_field_go_to_the_drawing(client, project, monke
     assert drawn == [1] and done["messages"][-1]["reference_ids"] == [own["id"]]
     assert prompts == ["A mill at dawn. Use reference 1 as the user's own sample for this picture."]
     assert client.post(f"{url}/draw", json={"reference_ids": ["nope"]}).status_code == 404
+
+
+def _hero_with_face_and_figure(client, project):
+    client.put(f"/api/projects/{project.id}/style", json={"style_id": "anime"})
+    face, figure, other = upload(client, project, project.hero_id, count=3)
+    client.patch(f"/api/images/{face['id']}", json={"is_main": True, "angle": "face_front"})
+    client.patch(f"/api/images/{figure['id']}", json={"is_main": True, "angle": "full_front"})
+    return face["id"], figure["id"], other["id"]
+
+
+def test_references_follow_what_the_prompt_shows(client, session, project):
+    """Owner's notes 03.12, item 137: a full-length picture takes the full-length view first
+    (and the face after it), a close-up only the face."""
+    from app.models import Entity, Project
+
+    face, figure, _ = _hero_with_face_and_figure(client, project)
+    session.expire_all()
+    book, hero = session.get(Project, project.id), session.get(Entity, project.hero_id)
+    prompt, refs = illustrations.fill(
+        book, "Full-body shot: [[Лана]] standing by the mill.", [hero]
+    )
+    assert [r.id for r in refs] == [figure, face]
+    assert prompt.startswith("Full-body shot: the figure from references 1 and 2 standing")
+    _, refs = illustrations.fill(book, "Close-up portrait of [[Лана]] at dawn.", [hero])
+    assert [r.id for r in refs] == [face]
+    _, refs = illustrations.fill(book, "Лана в полный рост у мельницы: [[Лана]].", [hero])
+    assert refs[0].id == figure
+
+
+def test_the_user_picks_a_card_s_references_for_the_plan(client, project, monkeypatch):
+    """Item 137: a cross removes a reference, "+" picks any of the card's pictures; the
+    prompt is written again at once, and the drawing takes exactly that choice."""
+    ANSWERS[:] = [
+        {
+            "chapter": "Мельница",
+            "cast": ["Лана"],
+            "say": "Рисую.",
+            "prompt": "[[Лана]] stands by the mill wheel at dawn.",
+        }
+    ]
+    monkeypatch.setattr("app.api.illustrations.TextModel", Planner)
+    monkeypatch.setattr(illustrations, "search", lambda *a, **k: [])
+    monkeypatch.setattr(illustrations, "index_project", lambda *a: 0)
+    _, figure, other = _hero_with_face_and_figure(client, project)
+    url = f"/api/illustrations/{client.post(f'/api/projects/{project.id}/illustrations').json()['id']}"
+    plan = client.post(f"{url}/ask", json={"text": "Лана"}).json()["messages"][-1]
+    assert plan["card_refs"] == [
+        {
+            "entity_id": project.hero_id,
+            "name": "Лана",
+            "kind": "character",
+            "image_ids": plan["reference_ids"],
+        }
+    ]
+
+    picked = client.put(
+        f"{url}/references", json={"entity_id": project.hero_id, "image_ids": [other, "nope"]}
+    ).json()["messages"][-1]
+    assert picked["reference_ids"] == [other]
+    assert picked["card_refs"][0]["image_ids"] == [other]
+    assert picked["prompt"].startswith("the figure from reference 1 stands")
+
+    cleared = client.put(
+        f"{url}/references", json={"entity_id": project.hero_id, "image_ids": []}
+    ).json()["messages"][-1]
+    assert cleared["reference_ids"] == [] and cleared["prompt"].startswith("Лана stands")
+    assert (
+        client.put(f"{url}/references", json={"entity_id": "nope", "image_ids": []}).status_code
+        == 404
+    )
+
+    client.put(f"{url}/references", json={"entity_id": project.hero_id, "image_ids": [figure]})
+    drawn = []
+
+    class Painter:
+        def __init__(self, session, project_id, model_name=""):
+            pass
+
+        def generate(self, prompt, references, size=""):
+            drawn.append((prompt, len(references)))
+            return type("Result", (), {"data": PNG, "mime": "image/png"})()
+
+    monkeypatch.setattr("app.api.illustrations.ImageModel", Painter)
+    client.post(f"{url}/draw", json={})
+    assert drawn == [("the figure from reference 1 stands by the mill wheel at dawn.", 1)]

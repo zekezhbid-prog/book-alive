@@ -67,6 +67,42 @@ def _pictures(entity: Entity, key: str) -> list[Image]:
     return angles.for_scene(entity.images, key)[:1]
 
 
+# What the prompt shows of a figure (owner's notes 03.12, item 137), in English (the prompt's
+# language) and in the languages of the interface, for a prompt the user wrote by hand.
+FULL_LENGTH = re.compile(
+    r"full[- ]?(body|length|figure)|whole (body|figure)|head to toe|standing|walking|running"
+    r"|в (полный|весь) рост|во весь рост|у (поўны|увесь) рост|на ўвесь рост",
+    re.IGNORECASE,
+)
+CLOSE_UP = re.compile(
+    r"close[- ]?up|portrait|headshot|крупн(ым|ый) план|портрет|буйн(ым|ы) план", re.IGNORECASE
+)
+
+
+def _for_prompt(entity: Entity, key: str, prompt: str) -> list[Image]:
+    """The card's main pictures in the order the prompt wants them: a full-length picture
+    takes the full-length view and then the face, a close-up the face only, anything else
+    the face and then the full-length view."""
+    ranked = angles.mains(entity.images, key)
+    face = next((i for i in ranked if i.angle in angles.FACES), None)
+    figure = next((i for i in ranked if i.angle in angles.FIGURES), None)
+    if FULL_LENGTH.search(prompt):
+        order = [figure, face]
+    elif CLOSE_UP.search(prompt):
+        return [face] if face else ranked[:1]
+    else:
+        order = [face, figure]
+    picked = [i for i in order if i is not None]
+    return picked + [i for i in ranked if i not in picked]
+
+
+def _chosen(entity: Entity, key: str, ids: list[str]) -> list[Image]:
+    """The pictures the user picked for the card (item 137), in that order: the card's own
+    and in the current style only."""
+    own = {i.id: i for i in entity.images if i.style_key == key}
+    return [own[i] for i in dict.fromkeys(ids) if i in own]
+
+
 # A plain request to look in the book again, in the languages of the interface.
 SEARCH_ASKED = re.compile(
     r"(найд|найти|поищ|ищи|искать|пошука|шукай|знайд|search|find|look\s+(up|for))", re.IGNORECASE
@@ -145,7 +181,7 @@ def plan(session: Session, model: TextModel, project: Project, item: Illustratio
     by_name = {norm(n): c for c in cards for n in [c.name, *c.aliases]}
     cast = list(dict.fromkeys(by_name[norm(n)] for n in answer.cast if norm(n) in by_name))
     template = answer.prompt.strip()
-    prompt, references = fill(project, template, cast)
+    prompt, references, by_card = fill_by_card(project, template, cast)
     chapter = next((c for c in project.chapters if c.title == answer.chapter.strip()), None)
     return {
         "role": "assistant",
@@ -158,6 +194,7 @@ def plan(session: Session, model: TextModel, project: Project, item: Illustratio
         "chapter_id": chapter.id if chapter and not chapter.private else "",
         "cast": [c.name for c in cast],
         "reference_ids": [r.id for r in references],
+        "card_ref_ids": {card: [p.id for p in pictures] for card, pictures in by_card.items()},
     }
 
 
@@ -167,23 +204,67 @@ def fill(
     cast: list[Entity],
     skip: frozenset[str] | set[str] = frozenset(),
     limit: int = angles.DRAWING_LIMIT,
+    chosen: dict[str, list[str]] | None = None,
 ) -> tuple[str, list[Image]]:
     """The prompt with each [[name]] turned into "the figure from reference N", and the
-    pictures it refers to: the first picture of each card of the cast in the current style.
-    A picture the user removed from the references (`skip`, owner's notes 28.11, item 58)
-    is not used; that card's name is then plain text."""
+    pictures it refers to. A card's pictures are the user's own choice when there is one
+    (`chosen`, item 137), otherwise picked by what the prompt shows; every card gets its first
+    picture before any card gets a second, up to `limit`. A picture the user removed (`skip`,
+    owner's notes 28.11, item 58) is not used; a card left without one is plain text."""
+    prompt, references, _ = fill_by_card(project, template, cast, skip, limit, chosen)
+    return prompt, references
+
+
+def fill_by_card(
+    project: Project,
+    template: str,
+    cast: list[Entity],
+    skip: frozenset[str] | set[str] = frozenset(),
+    limit: int = angles.DRAWING_LIMIT,
+    chosen: dict[str, list[str]] | None = None,
+) -> tuple[str, list[Image], dict[str, list[Image]]]:
+    """`fill`, and the pictures of each card of the cast."""
     key = style_key(project)
+    chosen = chosen or {}
+    wanted = {
+        card.id: [
+            p
+            for p in (
+                _chosen(card, key, chosen[card.id])
+                if card.id in chosen
+                else _for_prompt(card, key, template)
+            )
+            if p.id not in skip
+        ]
+        for card in cast
+    }
+    by_card: dict[str, list[Image]] = {card.id: [] for card in cast}
     references: list[Image] = []
+    depth = max((len(w) for w in wanted.values()), default=0)
+    for round_ in range(depth):
+        for card in cast:
+            pictures = wanted[card.id]
+            if (
+                round_ < len(pictures)
+                and len(references) < limit
+                and pictures[round_] not in references
+            ):
+                references.append(pictures[round_])
+                by_card[card.id].append(pictures[round_])
     prompt = template
     for card in cast:
-        pictures = [p for p in _pictures(card, key) if p.id not in skip]
-        tag = f"[[{card.name}]]"
-        if pictures and len(references) < limit:
-            references.append(pictures[0])
-            what = "figure" if card.kind == KIND_CHARACTER else "place or thing"
-            prompt = prompt.replace(tag, f"the {what} from reference {len(references)}")
+        numbers = [str(references.index(p) + 1) for p in by_card[card.id]]
+        if not numbers:
+            continue
+        what = "figure" if card.kind == KIND_CHARACTER else "place or thing"
+        where = (
+            f"reference {numbers[0]}"
+            if len(numbers) == 1
+            else f"references {', '.join(numbers[:-1])} and {numbers[-1]}"
+        )
+        prompt = prompt.replace(f"[[{card.name}]]", f"the {what} from {where}")
     # A name left in brackets (no picture, or over the limit) is just the name.
-    return re.sub(r"\[\[([^\]]+)\]\]", r"\1", prompt), references
+    return re.sub(r"\[\[([^\]]+)\]\]", r"\1", prompt), references, by_card
 
 
 def cast_of(session: Session, message: dict) -> list[Entity]:
