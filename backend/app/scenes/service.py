@@ -839,6 +839,21 @@ def references(
     return [Reference(n, r.image, r.entity, r.role) for n, r in enumerate(chosen, 1)]
 
 
+def shared_cards(
+    session: Session, project: Project, episode: Episode
+) -> list[tuple[Entity, Image | None]]:
+    """Cards met in more than one scene of the episode (owner's notes 03.12, item 143), in the
+    order of `_cast`, each with its main picture in the project's current style, if any."""
+    seen: dict[str, int] = {}
+    for scene in episode.scenes:
+        for entity_id in dict.fromkeys(scene.entity_ids):
+            seen[entity_id] = seen.get(entity_id, 0) + 1
+    entities = [session.get(Entity, i) for i, n in seen.items() if n > 1]
+    key = style_key(project)
+    ordered = sorted((e for e in entities if e), key=lambda e: (e.kind != KIND_CHARACTER, e.name))
+    return [(e, next(iter(angles.mains(e.images, key)), None)) for e in ordered]
+
+
 def missing_references(session: Session, project: Project, scene: Scene) -> list[dict]:
     """The pictures a scene would want and its cards do not have yet, by fixed rules and
     no model (owner's notes 26.11): a character's face and full-length view, one base

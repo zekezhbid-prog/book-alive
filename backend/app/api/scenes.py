@@ -52,6 +52,17 @@ class EpisodeRefOut(BaseModel):
     title: str = ""
 
 
+class SharedCardOut(BaseModel):
+    """A card in more than one scene of the episode (owner's notes 03.12, item 143)."""
+
+    entity_id: str
+    kind: str
+    name: str
+    # Its main picture in the current style; empty, and `missing`, when it has none.
+    image_url: str = ""
+    missing: bool = False
+
+
 class EpisodeOut(BaseModel):
     id: str
     chapter_id: str
@@ -61,6 +72,7 @@ class EpisodeOut(BaseModel):
     references: list[EpisodeRefOut]
     # The book's text of the whole episode (owner's notes 30.11, item 121).
     text: str = ""
+    shared: list[SharedCardOut] = Field(default_factory=list)
 
 
 class EpisodeReferencesRequest(BaseModel):
@@ -396,6 +408,16 @@ def _episode_out(session: SessionDep, episode: Episode) -> EpisodeOut:
         scene_ids=[s.id for s in episode.scenes],
         text=service.episode_text(session, episode),
         references=_episode_refs(session, project, episode),
+        shared=[
+            SharedCardOut(
+                entity_id=entity.id,
+                kind=entity.kind,
+                name=entity.name,
+                image_url=f"/api/images/{image.id}/file" if image else "",
+                missing=image is None,
+            )
+            for entity, image in service.shared_cards(session, project, episode)
+        ],
     )
 
 

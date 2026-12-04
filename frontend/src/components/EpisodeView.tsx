@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { api, type Episode, type ImageInfo, type SceneBrief } from '../api'
+import { useNavigate } from 'react-router-dom'
+import { api, sectionOf, type Episode, type ImageInfo, type SceneBrief } from '../api'
 import { ask } from '../dialogs'
 import { errorText, useI18n } from '../i18n'
 import { CardTile } from './CardGrid'
@@ -7,6 +8,7 @@ import { RefThumbs } from './DrawDialog'
 import FoldHead from './FoldHead'
 import { DownloadIcon, PlusIcon } from './icons'
 import IconButton from './IconButton'
+import { MissingLinks } from './MissingLinks'
 
 interface Props {
   projectId: string
@@ -32,6 +34,7 @@ interface Props {
  */
 export default function EpisodeView({ projectId, episodeId, scenes, onClose, onOpenScene, tools, children, startMerging = false, onMerged }: Props) {
   const { t } = useI18n()
+  const navigate = useNavigate()
   const [episode, setEpisode] = useState<Episode | null>(null)
   const [error, setError] = useState('')
   const [refsOpen, setRefsOpen] = useState(true)
@@ -78,6 +81,15 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
   }
   const refs = episode?.references ?? []
   const first = scenes[0]
+  // Cards in more than one scene (item 143): those with a picture show it, the others are
+  // links to the card's references window, like "missing" in a scene (item 142).
+  const shared = episode?.shared ?? []
+  const sharedDrawn = shared.filter((c) => !c.missing)
+  const sharedMissing = shared.filter((c) => c.missing)
+  const openRefs = (entityId: string) => {
+    const card = shared.find((c) => c.entity_id === entityId)
+    if (card) navigate(`/projects/${projectId}/${sectionOf(card.kind)}/${entityId}?refs=1`)
+  }
 
   return (
     <>
@@ -104,7 +116,7 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
         title={t('episode.refs')}
         open={refsOpen}
         onToggle={() => setRefsOpen(!refsOpen)}
-        note={refs.length > 0 && <span className="faint small">{refs.length}</span>}
+        note={refs.length + sharedDrawn.length > 0 && <span className="faint small">{refs.length + sharedDrawn.length}</span>}
       >
         <IconButton
           label={t('episode.refs.add')} small
@@ -116,7 +128,14 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
       </FoldHead>
       {refsOpen && (
         <div className="stack">
-          <p className="faint small">{t(refs.length ? 'episode.refs.hint' : 'episode.refs.none')}</p>
+          {sharedDrawn.length > 0 && (
+            <div className="stack">
+              <span className="small muted">{t('episode.shared')}</span>
+              <RefThumbs items={sharedDrawn.map((c) => ({ id: c.entity_id, url: c.image_url, title: c.name }))} />
+            </div>
+          )}
+          <MissingLinks label={t('scene.status.refs.lacks')} missing={sharedMissing} onPick={openRefs} />
+          <p className="faint small">{t(refs.length ? 'episode.refs.hint' : shared.length ? 'episode.refs.more' : 'episode.refs.none')}</p>
           {refs.length > 0 && (
             <RefThumbs
               items={refs.map((r) => ({ id: r.image_id, url: r.url, title: r.title }))}

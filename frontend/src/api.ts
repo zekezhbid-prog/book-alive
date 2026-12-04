@@ -604,6 +604,17 @@ export interface Episode {
   references: EpisodeRef[]
   /** The book's text of the whole episode (owner's notes 30.11, item 121). */
   text: string
+  /** Cards in more than one scene of the episode (owner's notes 03.12, item 143). */
+  shared: SharedCard[]
+}
+
+export interface SharedCard {
+  entity_id: string
+  kind: EntityKind
+  name: string
+  /** Its main picture in the current style; empty when it has none and `missing`. */
+  image_url: string
+  missing: boolean
 }
 
 /** Asked before a scene export; everything else comes from the cards. */

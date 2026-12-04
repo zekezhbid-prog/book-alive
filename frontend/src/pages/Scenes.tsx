@@ -15,7 +15,7 @@ import {
 } from '../api'
 import CardGrid, { type Tile } from '../components/CardGrid'
 import EpisodeView from '../components/EpisodeView'
-import { RefThumbs } from '../components/DrawDialog'
+import { PromptFold, RefThumbs } from '../components/DrawDialog'
 import { ReferenceChat } from '../components/ReferenceChat'
 import { MissingLinks } from '../components/MissingLinks'
 import SceneExport from '../components/SceneExport'
@@ -587,44 +587,48 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
       )}
       {!hasStyle && <p className="faint small">{t('scene.references.no_style')}</p>}
       <div className="refs">
-        {/* Everyone in the scene gets a frame with all of the card's pictures, those that go
-            to the video first and numbered, or an empty one. */}
-        {scene.participants.map((who) => (
-          <RefSlot
-            key={who.id}
-            title={<Link to={`/projects/${projectId}/${section(who.kind)}/${who.id}`}>{who.name}</Link>}
-            pictures={[
-              ...scene.references
-                .filter((ref) => ref.entity_id === who.id)
-                .map((ref) => ({
-                  id: ref.image_id,
-                  inVideo: true,
-                  url: ref.url,
-                  number: ref.number,
-                  note: `${describe(ref.role === 'main', ref.angle, ref.look_label)} · ${t('scene.ref.in_video')}`,
-                })),
-              ...who.images
-                .filter((image) => !scene.references.some((ref) => ref.url === image.url))
-                .map((image) => ({
-                  // Only a picture in the current style can be taken into the video.
-                  id: image.current_style ? image.id : undefined,
-                  url: image.url,
-                  note: [
-                    describe(image.is_main, image.angle, image.look_label),
-                    !image.current_style && t('gallery.other_style'),
-                  ]
-                    .filter(Boolean)
-                    .join(' · '),
-                })),
-            ]}
-            empty={t('scene.ref.missing')}
-            addTitle={t('scene.ref.add')}
-            editTitle={t('scene.ref.edit')}
-            onAdd={() => addFor(who)}
-            onToggle={toggleRef}
-            onEdit={(imageId) => void addFor(who, imageId)}
-          />
-        ))}
+        {/* A frame for everyone in the scene who has pictures, in the card's own order: a tick
+            takes the shown picture into the video and nothing else moves (owner's notes 03.12,
+            item 139). A card with none has no empty frame; it is a link in "missing" above
+            (item 140). */}
+        {scene.participants.map((who) => {
+          const taken = new Set(scene.references.map((ref) => ref.image_id))
+          const pictures: SlotPicture[] = [
+            ...who.images.map((image) => ({
+              // Only a picture in the current style can be taken into the video.
+              id: image.current_style ? image.id : undefined,
+              inVideo: taken.has(image.id),
+              url: image.url,
+              note: [
+                describe(image.is_main, image.angle, image.look_label),
+                !image.current_style && t('gallery.other_style'),
+              ]
+                .filter(Boolean)
+                .join(' · '),
+            })),
+            ...scene.references
+              .filter((ref) => ref.entity_id === who.id && !who.images.some((image) => image.id === ref.image_id))
+              .map((ref) => ({
+                id: ref.image_id,
+                inVideo: true,
+                url: ref.url,
+                note: describe(ref.role === 'main', ref.angle, ref.look_label),
+              })),
+          ]
+          if (!pictures.length) return null
+          return (
+            <RefSlot
+              key={who.id}
+              title={<Link to={`/projects/${projectId}/${section(who.kind)}/${who.id}`}>{who.name}</Link>}
+              pictures={pictures}
+              addTitle={t('scene.ref.add')}
+              editTitle={t('scene.ref.edit')}
+              onAdd={() => addFor(who)}
+              onToggle={toggleRef}
+              onEdit={(imageId) => void addFor(who, imageId)}
+            />
+          )
+        })}
       </div>
       {refsChanged && <p className="muted small">{t('scene.refs.changed')}</p>}
       </div>
@@ -653,11 +657,20 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
       {/* Folded, the dialogue stays mounted: it keeps its lines and answers "Change". */}
       <div className="stack" hidden={!fold.prompt}>
       {scene.prompt ? (
-        <div className="row scene-status ok small">
-          <span>✓ {t('scene.status.prompt.ok')}</span>
-          <button className="btn ghost small" disabled={aiReady === false} onClick={() => setChangeAsk((n) => n + 1)}>
-            {t('scene.change')}
-          </button>
+        // The final prompt itself above the dialogue (owner's notes 03.12, item 141): it is the
+        // scene's prompt, which every change in the dialogue writes, so the two always agree.
+        <div className="scene-final-prompt">
+          <PromptFold
+            title={t('scene.prompt.final')}
+            text={scene.prompt}
+            projectId={projectId}
+            startOpen
+            tools={
+              <button className="btn ghost small" disabled={aiReady === false} onClick={() => setChangeAsk((n) => n + 1)}>
+                {t('scene.change')}
+              </button>
+            }
+          />
         </div>
       ) : (
         <p className="scene-status small">{t('scene.status.prompt.none')}</p>
@@ -700,7 +713,6 @@ interface SlotPicture {
   id?: string
   inVideo?: boolean
   url: string
-  number?: number
   note: string
 }
 
@@ -708,7 +720,6 @@ interface SlotProps {
   title: ReactNode
   /** Newest or most important first; arrows page through them when there are several. */
   pictures: SlotPicture[]
-  empty: string
   addTitle: string
   editTitle: string
   onAdd: () => void
@@ -722,7 +733,7 @@ interface SlotProps {
  *  out; beside the name "N of M" ticked and a pencil to the card, or a "+" when the card has
  *  no picture or none is ticked. The places of the tick, the count and the icon are kept, so
  *  nothing moves when a tick changes. */
-function RefSlot({ title, pictures, empty, addTitle, editTitle, onAdd, onToggle, onEdit }: SlotProps) {
+function RefSlot({ title, pictures, addTitle, editTitle, onAdd, onToggle, onEdit }: SlotProps) {
   const { t } = useI18n()
   const [index, setIndex] = useState(0)
   const at = Math.min(index, pictures.length - 1)
@@ -742,6 +753,7 @@ function RefSlot({ title, pictures, empty, addTitle, editTitle, onAdd, onToggle,
           <div className="ref-blank" />
         )}
         {onToggle && shown?.id && (
+          // A see-through box in the corner; only the tick in it changes (item 139).
           <label className="ref-check" title={t(shown.inVideo ? 'scene.ref.drop' : 'scene.ref.take')}>
             <input
               type="checkbox"
@@ -749,6 +761,7 @@ function RefSlot({ title, pictures, empty, addTitle, editTitle, onAdd, onToggle,
               aria-label={t(shown.inVideo ? 'scene.ref.drop' : 'scene.ref.take')}
               onChange={() => onToggle(shown.id!)}
             />
+            <span className="ref-check-box" aria-hidden />
           </label>
         )}
         {pictures.length > 1 && (
@@ -767,10 +780,7 @@ function RefSlot({ title, pictures, empty, addTitle, editTitle, onAdd, onToggle,
       </div>
       <figcaption>
         <div className="row">
-          <span className="grow">
-            <b className="ref-number">{shown?.number ?? ''}</b>
-            {title}
-          </span>
+          <span className="grow">{title}</span>
           <span className="ref-tally">{usable.length > 0 && t('scene.ref.count', { n: ticked, m: usable.length })}</span>
           {lacking ? (
             <IconButton label={addTitle} small onClick={onAdd}>
@@ -782,7 +792,7 @@ function RefSlot({ title, pictures, empty, addTitle, editTitle, onAdd, onToggle,
             </IconButton>
           )}
         </div>
-        <div className="faint small">{shown ? shown.note : empty}</div>
+        <div className="faint small">{shown?.note}</div>
       </figcaption>
     </figure>
   )

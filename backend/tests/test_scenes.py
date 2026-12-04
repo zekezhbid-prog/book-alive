@@ -2,6 +2,7 @@ import io
 import zipfile
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -998,3 +999,20 @@ def test_a_picture_on_the_paperclip_goes_into_the_first_frame(client, session, b
     url = f"/api/scenes/{made['id']}/frame"
     assert client.post(url, json={"extra_image_ids": [sample.id]}).status_code == 200
     assert settings.files_dir / "sample.png" in seen
+
+
+def test_an_episode_names_the_cards_its_scenes_share(client, session, book):
+    """Owner's notes 03.12, item 143: a card in more than one scene of the episode is shared;
+    one with a picture in the current style shows it, one without is offered to be made."""
+    one, two, three = _episode_of_three(session, book)
+    cards = {
+        e.name: e.id for e in session.scalars(select(Entity).where(Entity.project_id == book.id))
+    }
+    one.entity_ids = [cards["Лана"], cards["Ростан"], cards["Мельница"]]
+    two.entity_ids = [cards["Ростан"], cards["Лана"]]
+    three.entity_ids = [cards["Лана"]]
+    session.commit()
+    shared = client.get(f"/api/episodes/{one.episode_id}").json()["shared"]
+    assert [(c["name"], c["missing"]) for c in shared] == [("Лана", False), ("Ростан", True)]
+    assert shared[0]["image_url"].startswith("/api/images/") and shared[1]["image_url"] == ""
+    assert shared[0]["entity_id"] == cards["Лана"] and shared[0]["kind"] == "character"
