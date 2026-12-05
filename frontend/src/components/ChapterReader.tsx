@@ -97,6 +97,7 @@ export default function ChapterReader({
       .then((scene) => navigate(`/projects/${project.id}/scenes/${scene.id}`), onError)
   }
 
+  const single = project.chapters.length <= 1
   const first = project.chapters[0]
   const last = project.chapters[project.chapters.length - 1]
   const go = (to: { id: string } | undefined) => {
@@ -135,11 +136,16 @@ export default function ChapterReader({
         <span className="faint small" style={{ whiteSpace: 'nowrap' }}>{t('app.chars', { n: chapter.chars.toLocaleString() })}</span>
         <span className="spacer" />
         {/* Leaf through the book from the chapter itself (owner's notes 26.11 and 27.11). */}
-        {leaf('chapter.first', first, <ChevronIcon dir="left" double />)}
-        {/* Arrows only, the name is the tooltip (owner's notes 27.11, item 16). */}
-        {leaf('chapter.prev', previous, <ChevronIcon dir="left" />)}
-        {leaf('chapter.next', next, <ChevronIcon dir="right" />)}
-        {leaf('chapter.last', last, <ChevronIcon dir="right" double />)}
+        {/* Arrows only, the name is the tooltip (owner's notes 27.11, item 16); none in a
+            book without chapters (owner's notes 05.12, item 168). */}
+        {!single && (
+          <>
+            {leaf('chapter.first', first, <ChevronIcon dir="left" double />)}
+            {leaf('chapter.prev', previous, <ChevronIcon dir="left" />)}
+            {leaf('chapter.next', next, <ChevronIcon dir="right" />)}
+            {leaf('chapter.last', last, <ChevronIcon dir="right" double />)}
+          </>
+        )}
         <IconButton
           label={privateLabel} small on={chapter.private}
           onClick={togglePrivate}
@@ -150,7 +156,7 @@ export default function ChapterReader({
         </IconButton>
         {splitButton}
         <IconButton
-          label={t('chapter.close')} small className="phone-only"
+          label={t(single ? 'chapter.close.single' : 'chapter.close')} small className="phone-only"
           onClick={() => navigate(`/projects/${project.id}`)}
         >
           <CloseIcon />
@@ -158,7 +164,8 @@ export default function ChapterReader({
       </div>
       {/* On a phone the chapter fills the screen and only this part scrolls (owner's notes 27.11, item 16). */}
       <div className="chapter-scroll" ref={scroller}>
-        <h2 className="chapter-title">{shownTitle(chapter.title, t)}</h2>
+        {/* A book without chapters may have no heading at all (owner's notes 05.12, item 168). */}
+        {!(single && !chapter.title) && <h2 className="chapter-title">{shownTitle(chapter.title, t)}</h2>}
         {paragraphs.map((paragraph, index) => (
           <p
             key={index}

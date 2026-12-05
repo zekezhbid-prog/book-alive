@@ -148,8 +148,13 @@ export const by: Record<string, string> = {
   'versions.label.autosave': 'Аўтазахаванне перад пераходам',
   'versions.label.rollback': 'Адкат да версіі {n}',
 
-  'tabs.book': 'Раздзелы',
+  'tabs.book': 'Кніга',
   'nav.chapters': 'Раздзелы',
+  'nav.book': 'Кніга',
+  'book.whole': 'Увесь тэкст',
+  'chapter.title.placeholder.single': 'Загаловак',
+  'chapter.text.placeholder.single': 'Тэкст кнігі…',
+  'chapter.close.single': 'Да кнігі',
   'nav.characters': 'Героі',
   'nav.locations': 'Лакацыі',
   'nav.items': 'Прадметы',
@@ -643,7 +648,7 @@ export const by: Record<string, string> = {
   'tiles.scene.split.chapter': 'Раздзел',
   'tabs.scenes': 'Сцэны',
   'scenes.empty':
-    'Сцэн пакуль няма. Адкрыйце раздзел у частцы «Раздзелы»: там можна разбіць яго на сцэны або вылучыць мышшу патрэбны кавалак тэксту.',
+    'Сцэн пакуль няма. Адкрыйце тэкст у частцы «Кніга»: там можна разбіць яго на сцэны або вылучыць мышшу патрэбны кавалак тэксту.',
   'scenes.select': 'Выберыце сцэну злева.',
   'scenes.star.on': 'Адзначыць зорачкай: сцэна падабаецца або пацверджана',
   'scenes.star.off': 'Зняць зорачку',

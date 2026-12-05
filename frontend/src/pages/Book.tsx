@@ -190,6 +190,7 @@ export default function Book() {
               key={`${shown.id}:${epoch}`}
               chapter={shown}
               control={editor}
+              single={project.chapters.length <= 1}
               // Keeps this page's copy current, so a later remount starts from the saved text.
               onSaved={(saved) => {
                 setChapter(saved)

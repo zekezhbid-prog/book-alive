@@ -116,6 +116,9 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
     navigate(`${base}/${section}/${created.id}`)
   }
 
+  // One chapter is a book without chapters (a story, one text): no "chapters" in the list
+  // until a second one is added (owner's notes 05.12, item 168).
+  const single = project.chapters.length <= 1
   const body: Record<Section, ReactNode> = {
     chapters: (
       <>
@@ -126,8 +129,10 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
               onClick={() => navigate(`${base}/chapters/${item.id}`)}
             >
               {/* A title like "Глава 3" or "III" already carries its number. */}
-              {!/\d|^[IVXLC]+\b/.test(item.title) && <span className="chapter-num">{index + 1}</span>}
-              <span className={item.title ? '' : 'faint'}>{shownTitle(item.title, t)}</span>
+              {!single && !/\d|^[IVXLC]+\b/.test(item.title) && <span className="chapter-num">{index + 1}</span>}
+              <span className={item.title ? '' : 'faint'}>
+                {single && !item.title ? t('book.whole') : shownTitle(item.title, t)}
+              </span>
               {item.private && (
                 <span className="faint" title={t('chapter.private.hint')}>
                   🔒
@@ -311,7 +316,7 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
       <div className={`nav-list${listOpen ? ' open' : ''}`}>
         {error && <p className="error small">{error}</p>}
         <div className="nav-list-head">
-          <h4>{t(`nav.${current}`)}</h4>
+          <h4>{t(current === 'chapters' && single ? 'nav.book' : `nav.${current}`)}</h4>
           {isCards(current) && cardActions(current)}
           <IconButton
             label={t(listOpen ? 'nav.list.hide' : 'nav.list.show')} className="phone-only nav-list-toggle"

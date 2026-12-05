@@ -10,6 +10,8 @@ interface Props {
   /** Filled in while the editor is open, so the chapter list can save the draft before it
    * moves chapters, and forget it when the open chapter is deleted. */
   control?: RefObject<EditorControl | null>
+  /** The book's only chapter: a book without chapters (owner's notes 05.12, item 168). */
+  single?: boolean
 }
 
 export interface EditorControl {
@@ -21,7 +23,7 @@ const AUTOSAVE_MS = 800
 const TITLE_MAX = 300
 
 /** Plain-text chapter editor. The draft saves itself; versions are committed separately. */
-export default function ChapterEditor({ chapter, onSaved, onError, control }: Props) {
+export default function ChapterEditor({ chapter, onSaved, onError, control, single = false }: Props) {
   const { t } = useI18n()
   const [title, setTitle] = useState(chapter.title)
   const [text, setText] = useState(chapter.text)
@@ -116,7 +118,7 @@ export default function ChapterEditor({ chapter, onSaved, onError, control }: Pr
         className="chapter-title"
         value={title}
         maxLength={TITLE_MAX}
-        placeholder={t('chapter.title.placeholder')}
+        placeholder={t(single ? 'chapter.title.placeholder.single' : 'chapter.title.placeholder')}
         onChange={(e) => setTitle(e.target.value)}
         onBlur={flush}
       />
@@ -124,7 +126,7 @@ export default function ChapterEditor({ chapter, onSaved, onError, control }: Pr
         ref={area}
         className="chapter-text"
         value={text}
-        placeholder={t('chapter.text.placeholder')}
+        placeholder={t(single ? 'chapter.text.placeholder.single' : 'chapter.text.placeholder')}
         onChange={(e) => setText(e.target.value)}
         onBlur={flush}
         onKeyDown={onKeyDown}
