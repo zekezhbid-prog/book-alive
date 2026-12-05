@@ -140,7 +140,7 @@ def fix(project_id: str, body: FixRequest, session: SessionDep) -> FixOut:
     if not changed:
         return FixOut(changed=[])
     saved = None
-    if versions.changes_since(project, versions.latest_version(session, project.id)).dirty:
+    if versions.changes_since(project, versions.current_version(session, project)).dirty:
         saved = versions.commit(session, project, FIX_LABEL).number
     for chapter in changed:
         chapter.text = fixed[chapter.id]

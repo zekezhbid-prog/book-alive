@@ -82,9 +82,51 @@ def test_commit_and_rollback(client):
     assert [c["id"] for c in rolled["chapters"]] == [first, second, third]
     assert [c["title"] for c in rolled["chapters"]] == ["Глава 1", "Глава 2", "Глава 3"]
     assert rolled["changes"]["dirty"] is False
+    # Owner's notes 05.12, item 165: going to a version makes no version of its own; that
+    # version becomes the current one.
+    assert rolled["version"]["number"] == 1
     labels = [v["label"] for v in client.get(f"/api/projects/{pid}/versions").json()]
-    assert labels == ["rollback:1", "autosave", "правки", "import"]
+    assert labels == ["autosave", "правки", "import"]
     assert client.get(f"/api/chapters/{first}").json()["text"].startswith("Абзац 0 главы 1")
+
+    # The next commit is number 4, with its comment, made from version 1.
+    client.patch(f"/api/chapters/{first}", json={"text": "Снова правка."})
+    again = client.post(f"/api/projects/{pid}/versions", json={"label": "заново"}).json()
+    assert (again["version"]["number"], again["version"]["label"]) == (4, "заново")
+    history = client.get(f"/api/projects/{pid}/versions/history").json()
+    assert [(h["kind"], h["number"]) for h in history] == [
+        ("commit", 4),
+        ("switch", 1),
+        ("commit", 3),
+        ("commit", 2),
+        ("commit", 1),
+    ]
+
+
+def test_history_of_a_book_from_before_the_history(client):
+    """A book whose versions were made before the history was kept: the history is told
+    from its versions, an old "rollback:N" version as a switch to N, and the current
+    version is the latest one."""
+    from sqlalchemy.orm import Session
+
+    from app.db import get_engine
+    from app.models import Project
+
+    project = create(client)
+    pid = project["id"]
+    client.patch(f"/api/chapters/{project['chapters'][0]['id']}", json={"text": "x"})
+    client.post(f"/api/projects/{pid}/versions", json={"label": "rollback:1"})
+    with Session(get_engine()) as session:
+        stored = session.get(Project, pid)
+        stored.version_history = []
+        stored.current_version_id = ""
+        session.commit()
+    history = client.get(f"/api/projects/{pid}/versions/history").json()
+    assert [(h["kind"], h["number"]) for h in history] == [
+        ("switch", 1),
+        ("commit", 1),
+    ]
+    assert client.get(f"/api/projects/{pid}").json()["version"]["number"] == 2
 
 
 def test_reorder(client):

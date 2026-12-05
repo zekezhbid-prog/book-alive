@@ -138,6 +138,14 @@ export interface Version {
   chapters: number
 }
 
+/** One thing done with versions (owner's notes 05.12, item 165). */
+export interface VersionAction {
+  kind: 'commit' | 'switch'
+  number: number
+  label: string
+  at: string
+}
+
 export interface Changes {
   added: string[]
   removed: string[]
@@ -838,6 +846,8 @@ export const api = {
     request<Project>('POST', `/projects/${projectId}/reorder`, { chapter_ids: chapterIds }),
 
   versions: (projectId: string) => request<Version[]>('GET', `/projects/${projectId}/versions`),
+  versionHistory: (projectId: string) =>
+    request<VersionAction[]>('GET', `/projects/${projectId}/versions/history`),
   commit: (projectId: string, label: string) =>
     request<Project>('POST', `/projects/${projectId}/versions`, { label }),
   rollback: (projectId: string, versionId: string) =>

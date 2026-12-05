@@ -152,6 +152,8 @@ ul { margin: 6px 0 0; padding-left: 18px; }
 .side { padding: 18px; border-left: 1px solid var(--line); background: var(--panel); backdrop-filter: blur(10px); }
 .history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .history li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.version-field { gap: 4px; }
+.version-pick { width: 100%; justify-content: flex-start; text-align: left; flex-wrap: wrap; height: auto; }
 
 .reading { padding: 32px 40px 120px; background: rgba(12, 11, 8, 0.9); }
 /* Content starts at the left edge, right after the menu, so zooming never slides it sideways,

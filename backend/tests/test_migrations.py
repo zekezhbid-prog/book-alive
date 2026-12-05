@@ -117,3 +117,36 @@ def test_scenes_become_episodes_and_blocks_become_scenes(client):
     ]
     with engine.begin() as connection:
         connection.execute(text("DELETE FROM projects WHERE id = 'mig33'"))
+
+
+def test_versions_of_a_book_survive_the_version_history(client):
+    """0038 adds the current version and the history; a book's versions stay as they were,
+    its current version is the latest one and its history is told from the versions."""
+    from alembic import command
+    from alembic.config import Config
+
+    from app.config import BACKEND_DIR
+    from tests.conftest import make_book
+
+    project = client.post(
+        "/api/projects",
+        data={"title": "M", "mode": "writer"},
+        files={"file": ("book.txt", make_book(2), "text/plain")},
+    ).json()
+    pid = project["id"]
+    client.patch(f"/api/chapters/{project['chapters'][0]['id']}", json={"text": "x"})
+    client.post(f"/api/projects/{pid}/versions", json={"label": "правки"})
+    before = client.get(f"/api/projects/{pid}/versions").json()
+
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    command.downgrade(config, "0037")
+    command.upgrade(config, "head")
+
+    assert client.get(f"/api/projects/{pid}/versions").json() == before
+    assert client.get(f"/api/projects/{pid}").json()["version"]["number"] == 2
+    history = client.get(f"/api/projects/{pid}/versions/history").json()
+    assert [(h["kind"], h["number"], h["label"]) for h in history] == [
+        ("commit", 2, "правки"),
+        ("commit", 1, "import"),
+    ]
+    client.delete(f"/api/projects/{pid}")

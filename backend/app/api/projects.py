@@ -213,9 +213,9 @@ def _project_out(session: Session, project: Project) -> ProjectOut:
         chapters=[_brief(c) for c in _ordered(project)],
     )
     if project.mode == MODE_WRITER:
-        latest = versions.latest_version(session, project.id)
-        changes = versions.changes_since(project, latest)
-        out.version = _version_out(latest) if latest else None
+        current = versions.current_version(session, project)
+        changes = versions.changes_since(project, current)
+        out.version = _version_out(current) if current else None
         out.changes = ChangesOut(**vars(changes), dirty=changes.dirty)
     return out
 
@@ -468,11 +468,25 @@ def list_versions(project_id: str, session: SessionDep) -> list[VersionOut]:
     return [_version_out(v) for v in reversed(project.versions)]
 
 
+class HistoryOut(BaseModel):
+    kind: str  # commit | switch
+    number: int
+    label: str
+    at: datetime
+
+
+@router.get("/projects/{project_id}/versions/history")
+def version_history(project_id: str, session: SessionDep) -> list[HistoryOut]:
+    """What was done with versions, newest first (owner's notes 05.12, item 165)."""
+    project = _project(session, project_id)
+    return [HistoryOut(**h) for h in reversed(versions.history(project))]
+
+
 @router.post("/projects/{project_id}/versions")
 def commit_version(project_id: str, body: CommitRequest, session: SessionDep) -> ProjectOut:
     project = _project(session, project_id)
     _writer_only(project)
-    if not versions.changes_since(project, versions.latest_version(session, project.id)).dirty:
+    if not versions.changes_since(project, versions.current_version(session, project)).dirty:
         raise HTTPException(409, "nothing_to_commit")
     versions.commit(session, project, body.label.strip())
     session.commit()
@@ -487,9 +501,6 @@ def rollback_version(project_id: str, version_id: str, session: SessionDep) -> P
     if version is None or version.project_id != project.id:
         raise HTTPException(404, "version_not_found")
     versions.rollback(session, project, version, autosave_label="autosave")
-    # The restored state becomes a version of its own, so history stays linear.
-    if versions.changes_since(project, versions.latest_version(session, project.id)).dirty:
-        versions.commit(session, project, f"rollback:{version.number}")
     session.commit()
     session.refresh(project)
     return _project_out(session, project)

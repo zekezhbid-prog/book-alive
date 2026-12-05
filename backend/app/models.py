@@ -68,6 +68,11 @@ class Project(Base):
     # Pictures that show one's own style; they go with every drawing while that style is
     # chosen (owner's notes 30.11, item 116).
     style_sample_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Writer mode: the version the working copy is based on ("" - the latest one), and
+    # what was done with versions, oldest first: {"kind": "commit" | "switch", "number",
+    # "label", "at"} (owner's notes 05.12, items 163, 165).
+    current_version_id: Mapped[str] = mapped_column(String(32), default="")
+    version_history: Mapped[list[dict]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(default=now)
 
     chapters: Mapped[list["Chapter"]] = relationship(

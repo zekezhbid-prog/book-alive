@@ -1,6 +1,8 @@
-"""Whole-book versions: commit the working chapters, list changes, roll back."""
+"""Whole-book versions: commit the working chapters, list changes, go to a version."""
 
+import re
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -28,6 +30,51 @@ def latest_version(session: Session, project_id: str) -> BookVersion | None:
         .order_by(BookVersion.number.desc())
         .limit(1)
     ).first()
+
+
+def current_version(session: Session, project: Project) -> BookVersion | None:
+    """The version the working copy is based on: the one last gone to or committed,
+    the latest one for a book from before that was remembered."""
+    if project.current_version_id:
+        version = session.get(BookVersion, project.current_version_id)
+        if version is not None and version.project_id == project.id:
+            return version
+    return latest_version(session, project.id)
+
+
+_OLD_SWITCH = re.compile(r"rollback:(\d+)")
+
+
+def history(project: Project) -> list[dict]:
+    """What was done with versions, oldest first. A book from before the history was kept
+    gets it told from its versions: an old "rollback:N" version stands for going to N."""
+    if project.version_history:
+        return list(project.version_history)
+    told = []
+    for version in sorted(project.versions, key=lambda v: v.number):
+        old = _OLD_SWITCH.fullmatch(version.label)
+        told.append(
+            {
+                "kind": "switch" if old else "commit",
+                "number": int(old.group(1)) if old else version.number,
+                "label": "" if old else version.label,
+                "at": version.created_at.isoformat(),
+            }
+        )
+    return told
+
+
+def _record(project: Project, kind: str, version: BookVersion) -> None:
+    project.version_history = [
+        *history(project),
+        {
+            "kind": kind,
+            "number": version.number,
+            "label": version.label if kind == "commit" else "",
+            "at": datetime.now(UTC).isoformat(),
+        },
+    ]
+    project.current_version_id = version.id
 
 
 def changes_since(project: Project, version: BookVersion | None) -> Changes:
@@ -63,6 +110,8 @@ def _revision(session: Session, chapter: Chapter) -> ChapterRevision:
 
 def commit(session: Session, project: Project, label: str = "") -> BookVersion:
     previous = latest_version(session, project.id)
+    # The history of an older book is told from its versions before this one joins them.
+    told = history(project)
     version = BookVersion(
         project_id=project.id, number=(previous.number + 1 if previous else 1), label=label
     )
@@ -77,13 +126,16 @@ def commit(session: Session, project: Project, label: str = "") -> BookVersion:
         )
     session.add(version)
     session.flush()
+    project.version_history = told
+    _record(project, "commit", version)
     return version
 
 
 def rollback(session: Session, project: Project, version: BookVersion, autosave_label: str) -> None:
-    """Make the working copy equal to `version`. Uncommitted work is committed first,
-    so a rollback never loses text."""
-    if changes_since(project, latest_version(session, project.id)).dirty:
+    """Make the working copy equal to `version` and make it the current one. Uncommitted
+    work is committed first, so going to a version never loses text; the switch itself
+    makes no version (owner's notes 05.12, item 165)."""
+    if changes_since(project, current_version(session, project)).dirty:
         commit(session, project, autosave_label)
     working = {c.id: c for c in project.chapters}
     kept = set()
@@ -100,4 +152,5 @@ def rollback(session: Session, project: Project, version: BookVersion, autosave_
     for chapter in list(project.chapters):
         if chapter.id not in kept:
             project.chapters.remove(chapter)
+    _record(project, "switch", version)
     session.flush()
