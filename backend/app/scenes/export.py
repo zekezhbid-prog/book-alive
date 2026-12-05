@@ -54,7 +54,9 @@ class ExportOptions(BaseModel):
     effects: str = Field(default="", max_length=300)
     palette: str = Field(default="", max_length=300)
     note: str = Field(default="", max_length=1000)
-    images_per_clip: int = Field(default=5, ge=1, le=IMAGE_LIMIT)
+    # Not asked any more (owner's notes 05.12, item 155): as many as the shots name, up to
+    # what a video service accepts.
+    images_per_clip: int = Field(default=IMAGE_LIMIT, ge=1, le=IMAGE_LIMIT)
 
     @field_validator("aspect")
     @classmethod
@@ -161,6 +163,18 @@ def _context(
         # How it moves, speaks and feels: the acting of each clip (owner's notes, item 28).
         if entity.temper.strip():
             lines.append(f"  nature: {' '.join(entity.temper.split())}")
+    # Effects, palette, mood and wishes are said in the dialogue that builds the video
+    # prompt (owner's notes 05.12, item 155): the plan follows that prompt and those words.
+    if scene.prompt.strip():
+        lines += ["", "The author's video prompt for this scene (keep its effects, palette, mood):"]
+        lines.append(scene.prompt.strip())
+    remarks = [
+        m.get("text", "").strip()
+        for m in scene.chat or []
+        if m.get("role") == "user" and m.get("kind", "text") == "text" and m.get("text", "").strip()
+    ]
+    if remarks:
+        lines += ["", "The author's remarks in the scene's dialogue:", *(f"- {r}" for r in remarks)]
     return "\n".join(lines)
 
 

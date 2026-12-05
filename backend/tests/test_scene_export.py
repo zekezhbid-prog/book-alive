@@ -193,3 +193,25 @@ def test_every_scene_of_an_episode_archive_has_a_shot_plan(client, session, book
     plans = [n for n in bundle.namelist() if n.endswith("shot_plan.json")]
     assert len(plans) == 2
     assert json.loads(bundle.read(plans[0]))["shots"]
+
+
+def test_a_clip_takes_as_many_pictures_as_it_needs():
+    """Owner's notes 05.12, item 155: the number of pictures is not asked; a clip takes those
+    its shots name, up to what a video service accepts."""
+    assert ExportOptions().images_per_clip == export.IMAGE_LIMIT == 9
+
+
+def test_the_plan_follows_the_wishes_said_in_the_scene_dialogue(client, session, book):  # noqa: F811 (fixtures from test_scenes)
+    """Owner's notes 05.12, item 155: effects, palette, mood and wishes are said in the
+    dialogue that builds the video prompt; the export plan follows that prompt and them."""
+    scene = _scene(client, session, book)
+    scene.prompt = "Shot 1 (0-5s): dust in a beam of light, cold blue palette."
+    scene.chat = [
+        {"role": "user", "kind": "text", "text": "добавь замедление"},
+        {"role": "assistant", "kind": "prompt", "text": "", "prompt": scene.prompt},
+    ]
+    session.commit()
+    model = PlanModel()
+    export.plan_scene(session, model, book, scene, book.mill, ExportOptions())
+    assert "cold blue palette" in model.context
+    assert "добавь замедление" in model.context

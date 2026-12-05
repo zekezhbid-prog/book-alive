@@ -63,6 +63,15 @@ class SharedCardOut(BaseModel):
     missing: bool = False
 
 
+class MissingOut(BaseModel):
+    """A card of the episode's scenes without the pictures it needs (item 153)."""
+
+    entity_id: str
+    name: str
+    kind: str
+    need: str
+
+
 class EpisodeOut(BaseModel):
     id: str
     chapter_id: str
@@ -73,6 +82,9 @@ class EpisodeOut(BaseModel):
     # The book's text of the whole episode (owner's notes 30.11, item 121).
     text: str = ""
     shared: list[SharedCardOut] = Field(default_factory=list)
+    # All the pictures its scenes take, each once, and who in them has none yet (item 153).
+    scene_pictures: list[EpisodeRefOut] = Field(default_factory=list)
+    scene_missing: list[MissingOut] = Field(default_factory=list)
 
 
 class EpisodeReferencesRequest(BaseModel):
@@ -128,6 +140,8 @@ class SubsceneOut(BaseModel):
 class SceneOut(SceneBrief):
     text: str
     prompt: str
+    # About how long the scene runs, from the book's text (owner's notes 05.12, item 154).
+    seconds: int = 0
     # The video prompt turned into one for the first frame; the frame window starts from it.
     frame_prompt: str
     participants: list[Participant]
@@ -160,6 +174,8 @@ class SceneLine(BaseModel):
 class SceneLineOut(SceneLine):
     # Empty once the picture was deleted: the line stays, the picture is gone.
     image_url: str = ""
+    # A video prompt's line: about how long the video runs (item 154).
+    seconds: int = 0
 
 
 SceneOut.model_rebuild()
@@ -303,6 +319,7 @@ def _full(session: SessionDep, scene: Scene, chapter: Chapter | None, project: P
     return SceneOut(
         **_brief(scene, chapter, f"/api/images/{frames[0].id}/file" if frames else "").model_dump(),
         text=service.scene_text(scene, chapter) if chapter else "",
+        seconds=service.estimate_seconds(service.scene_text(scene, chapter)) if chapter else 0,
         prompt=scene.prompt,
         frame_prompt=service.frame_prompt(scene.prompt) if scene.prompt else "",
         participants=[
@@ -351,7 +368,9 @@ def _chat(session: SessionDep, scene: Scene) -> list[SceneLineOut]:
     alive = set(session.scalars(select(Image.id).where(Image.id.in_(ids))).all()) if ids else set()
     return [
         SceneLineOut(
-            **m, image_url=f"/api/images/{m['image_id']}/file" if m.get("image_id") in alive else ""
+            **m,
+            image_url=f"/api/images/{m['image_id']}/file" if m.get("image_id") in alive else "",
+            seconds=service.prompt_seconds(m.get("prompt", "")) if m.get("kind") == "prompt" else 0,
         )
         for m in scene.chat or []
     ]
@@ -400,7 +419,15 @@ def get_episode(episode_id: str, session: SessionDep) -> EpisodeOut:
 
 def _episode_out(session: SessionDep, episode: Episode) -> EpisodeOut:
     project = session.get(Project, episode.project_id)
+    pictures, missing = service.episode_pictures(session, project, episode)
     return EpisodeOut(
+        scene_pictures=[
+            EpisodeRefOut(
+                image_id=r.image.id, url=f"/api/images/{r.image.id}/file", title=r.entity.name
+            )
+            for r in pictures
+        ],
+        scene_missing=[MissingOut(**m) for m in missing],
         id=episode.id,
         chapter_id=episode.chapter_id,
         title=episode.title,

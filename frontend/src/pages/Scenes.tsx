@@ -30,7 +30,7 @@ import { saveView, useView } from '../view'
 import { ask, askDelete } from '../dialogs'
 import { ProposalList } from '../components/SceneProposals'
 import AiNotice, { useTextModelReady } from '../components/AiNotice'
-import { DownloadIcon, GoldSparklesSymbol, GoldPlusSymbol, MergeIcon, PencilIcon, PlusIcon, RefreshIcon, StarIcon, TrashIcon, UploadIcon } from '../components/icons'
+import { DownloadIcon, GoldSparklesSymbol, GoldPlusSymbol, MergeIcon, PencilIcon, PlusIcon, RefreshIcon, StarIcon, TrashIcon } from '../components/icons'
 import FoldHead from '../components/FoldHead'
 import IconButton from '../components/IconButton'
 
@@ -454,9 +454,6 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
   // A card's new picture changes the scene's references, so the scene is fetched again.
   const reload = () => api.scene(scene.id).then(onChange, (e) => setError(errorText(t, e)))
 
-  const download = () => {
-    location.href = api.sceneArchiveUrl(scene.id)
-  }
   // Not every picture the scene wants is there: the user is asked before going on with what
   // there is (owner's notes 26.11).
   const enoughRefs = async () => !scene.missing.length || (await ask(t('scene.missing.confirm')))
@@ -545,14 +542,8 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
             )}
           </span>
         )}
-        {/* Saving the scene and deleting it are icons beside the ✕ (owner's notes 26.11). */}
-        <IconButton
-          label={t('export.button')} small
-          disabled={aiReady === false}
-          onClick={openExport}
-        >
-          <UploadIcon />
-        </IconButton>
+        {/* Deleting is an icon beside the ✕ (owner's notes 26.11); the export is the one
+            large button at the end (05.12, item 155). */}
         <IconButton
           label={t('scene.delete')} small danger className="bin"
           onClick={onDelete}
@@ -734,16 +725,17 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
       />
       </div>
       {aiReady === false && <AiNotice ready={aiReady} />}
-      {/* The archive is what the work here is for: one large button at the end. */}
+      {/* The archive is what the work here is for: one action at the end, "Export the scene
+          for video" -> its window -> the archive (owner's notes 05.12, item 155). */}
       <div className="row scene-export-row">
         <button
           className="btn primary large grow"
-          disabled={!scene.prompt}
-          title={scene.prompt ? t('scene.archive.hint') : t('scene.archive.no_prompt')}
-          onClick={download}
+          disabled={aiReady === false}
+          title={t('export.hint')}
+          onClick={() => void openExport()}
         >
           <DownloadIcon />
-          {t('scene.archive.big')}
+          {t('export.button')}
         </button>
       </div>
         </>

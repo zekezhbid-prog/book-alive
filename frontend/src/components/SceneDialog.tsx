@@ -4,7 +4,7 @@ import { api, type ImageSize, type Scene, type SceneLine } from '../api'
 import { ask } from '../dialogs'
 import { errorText, useI18n } from '../i18n'
 import { Composer } from './Composer'
-import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold, type RefItem } from './DrawDialog'
+import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold, RefThumbs, type RefItem } from './DrawDialog'
 import { PaperclipIcon, RefreshIcon } from './icons'
 import { useShowPrompt } from '../showPrompt'
 import IconButton from './IconButton'
@@ -259,7 +259,8 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
         <PromptFold
           // A newer prompt opens, the older ones fold.
           key={`prompt-${n}-${n === lastPrompt}`}
-          title={t('scene.prompt')}
+          // Its own length, for information, outside the prompt's text (item 154).
+          title={m.seconds ? `${t('scene.prompt')} · ${t('scene.seconds', { n: m.seconds })}` : t('scene.prompt')}
           text={m.prompt}
           projectId={projectId}
           startOpen={n === lastPrompt}
@@ -296,9 +297,21 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
         {/* The opening, not kept: what goes with the video and what is still missing. */}
         <Bubble role="assistant">
           <p>{t('scene.chat.hello')}</p>
-          {/* The ticked references are in the list above, not repeated as pictures here; what
-              is missing is a row of links, kept up to date with the scene (owner's notes 30.11,
-              item 128). One link per card: several views are made inside (item 35). */}
+          {/* How long the scene will run, from its text, before any prompt (item 154); what
+              a remark may ask for (item 155). */}
+          {scene.seconds > 0 && <p className="small muted">{t('scene.chat.length', { n: scene.seconds })}</p>}
+          <p className="small faint">{t('scene.chat.wishes')}</p>
+          {/* Who has references, with the pictures that go with the video, and who still has
+              none (owner's notes 05.12, item 153); what is missing is a row of links, kept up to
+              date with the scene (item 128). One link per card: several views are made inside. */}
+          {scene.references.length > 0 && (
+            <>
+              <p className="small lacks">
+                {t('scene.chat.has')} {[...new Set(scene.references.map((r) => r.entity_name).filter(Boolean))].join(', ')}
+              </p>
+              <RefThumbs items={scene.references.map((r) => ({ id: r.image_id, url: r.url, title: r.entity_name }))} />
+            </>
+          )}
           {scene.references.length === 0 && !scene.missing.length && (
             <p className="small faint">{t('scene.chat.no_refs')}</p>
           )}

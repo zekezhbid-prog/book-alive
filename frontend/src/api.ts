@@ -615,6 +615,9 @@ export interface Episode {
   text: string
   /** Cards in more than one scene of the episode (owner's notes 03.12, item 143). */
   shared: SharedCard[]
+  /** Every picture its scenes take, each once, and who in them has none yet (05.12, item 153). */
+  scene_pictures: EpisodeRef[]
+  scene_missing: { entity_id: string; name: string; kind: EntityKind; need: string }[]
 }
 
 export interface SharedCard {
@@ -632,15 +635,13 @@ export interface SceneExportOptions {
   duration: number
   dialogue: boolean
   narration: boolean
-  effects: string
-  palette: string
-  note: string
-  images_per_clip: number
 }
 
 export interface Scene extends SceneBrief {
   text: string
   prompt: string
+  /** About how long the scene runs, from the book's text (item 154). */
+  seconds: number
   frame_prompt: string
   participants: { id: string; kind: EntityKind; name: string; images: ImageInfo[] }[]
   references: {
@@ -691,6 +692,8 @@ export interface SceneLine {
   sub?: number
   /** Set by the server; empty once the picture was deleted. */
   image_url?: string
+  /** A video prompt's line: about how long the video runs (owner's notes 05.12, item 154). */
+  seconds?: number
 }
 
 /** `code` is the machine-readable part of the server's error, e.g. `reader_mode_readonly`. */

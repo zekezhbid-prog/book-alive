@@ -259,6 +259,34 @@ def test_video_prompt_gets_the_state_as_of_the_chapter(session, book):
     assert "cinematic realism" in model.system
 
 
+def test_video_prompt_names_every_picture_that_goes_with_it(session, book):
+    """Owner's notes 05.12, item 151: the model chose no picture, yet the scene's pictures
+    go with the video; the prompt must refer to each of them."""
+    scene = service.mark_scene(session, book.mill, 0, 3, "Ключ")
+    model = FakeModel()
+    model.video = {"references": [], "prompt": "A woman hands over a key."}
+    prompt, chosen = service.video_prompt(session, model, book, scene, "")
+    attached = [r.image.id for r in service.references(session, book, scene, book.mill)]
+    assert chosen == attached and chosen
+    for n in range(1, len(chosen) + 1):
+        assert f"reference {n}" in prompt
+    assert prompt.startswith("A woman hands over a key.")
+    assert "Лана" not in prompt  # no names: video models do not know the book
+
+
+def test_a_breakdown_names_who_the_chapter_makes_clear(session, book):
+    """Owner's notes 05.12, item 152: the scene may say only "she"; the model is told who is
+    named in the chapter, and the people it puts on screen join the scene's cards."""
+    scene = service.mark_scene(session, book.mill, 3, 3, "Ключ")
+    assert scene.entity_ids == []  # "Она молча протянула ему серебряный ключ."
+    model = BreakdownModel({"subscenes": [{**BREAKDOWN["subscenes"][1], "from": 3, "to": 3}]})
+    service.break_down(session, model, book, scene, book.mill)
+    assert "Лана" in model.context and "Ростан" in model.context
+    lana = session.query(Entity).filter_by(project_id=book.id, name="Лана").one()
+    assert lana.id in scene.entity_ids
+    assert "common word" in model.system
+
+
 def test_video_prompt_follows_the_scene_text_not_the_book(session, book):
     # Owner's notes 28.11, item 51: the prompt (and the first frame made from it) comes
     # from the scene's own text; the book's text stays only for the spoken lines.
@@ -1046,3 +1074,47 @@ def test_an_episode_names_the_cards_its_scenes_share(client, session, book):
     assert [(c["name"], c["missing"]) for c in shared] == [("Лана", False), ("Ростан", True)]
     assert shared[0]["image_url"].startswith("/api/images/") and shared[1]["image_url"] == ""
     assert shared[0]["entity_id"] == cards["Лана"] and shared[0]["kind"] == "character"
+
+
+def test_an_episode_shows_every_picture_of_its_scenes_once(client, session, book):
+    """Owner's notes 05.12, item 153: the episode card shows all the pictures its scenes
+    take, each once, and who in its scenes still has none."""
+    one, two, three = _episode_of_three(session, book)
+    cards = {
+        e.name: e.id for e in session.scalars(select(Entity).where(Entity.project_id == book.id))
+    }
+    one.entity_ids = [cards["Лана"], cards["Мельница"]]
+    two.entity_ids = [cards["Лана"]]
+    three.entity_ids = [cards["Ростан"]]
+    session.commit()
+    out = client.get(f"/api/episodes/{one.episode_id}").json()
+    pictures = out["scene_pictures"]
+    ids = [p["image_id"] for p in pictures]
+    assert len(ids) == len(set(ids)) and ids
+    assert {p["title"] for p in pictures} == {"Лана"}
+    # Лана's picture has no view yet: her face and full-length view are still wanted.
+    assert [m["name"] for m in out["scene_missing"]] == ["Лана", "Мельница", "Ростан"]
+
+
+def test_a_scene_and_its_prompt_have_an_estimated_length():
+    """Owner's notes 05.12, item 154: how long the scene will run, from its text (spoken words
+    at about 2.5 a second, a couple of seconds per action), and how long a prompt runs."""
+    text = "Ростан подошёл к мельнице.\n\n— Где ключ? — спросил он.\n\nЛана молча протянула ключ."
+    assert 5 <= service.estimate_seconds(text) <= 10
+    long = " ".join(["Он шёл дальше."] * 20)
+    assert service.estimate_seconds(long) > service.estimate_seconds(text)
+    assert service.estimate_seconds("") == 0
+    shots = "Shot 1 (0-4s): a mill. Shot 2 (4-11s): a key changes hands."
+    assert service.prompt_seconds(shots) == 11
+    assert 5 <= service.prompt_seconds('A woman says quietly: "Вот ключ." Wind.') <= 15
+
+
+def test_the_scene_api_gives_the_lengths(client, session, book):
+    scene = _scene(session, book)
+    scene.chat = [
+        {"role": "assistant", "kind": "prompt", "text": "", "prompt": "Shot 1 (0-6s): x."}
+    ]
+    session.commit()
+    out = client.get(f"/api/scenes/{scene.id}").json()
+    assert out["seconds"] > 0
+    assert out["chat"][0]["seconds"] == 6

@@ -2,30 +2,37 @@ import { useEffect, useState } from 'react'
 import { api, type Scene, type SceneExportOptions } from '../api'
 import { errorText, useI18n } from '../i18n'
 import { DownloadIcon } from './icons'
-import { MicButton } from './MicButton'
-import { AutoTextarea } from './AutoTextarea'
 import IconButton from './IconButton'
 
 const ASPECTS: SceneExportOptions['aspect'][] = ['16:9', '9:16', '1:1']
 const DURATIONS = [5, 10, 15, 20, 30, 45, 60]
+// What a video service takes with one clip (Seedance: up to 9 pictures).
+const IMAGE_LIMIT = 9
+
+/** The offered length nearest to the scene's own (owner's notes 05.12, items 154, 155). */
+function nearest(seconds: number) {
+  if (!seconds) return 15
+  return DURATIONS.reduce((best, d) => (Math.abs(d - seconds) < Math.abs(best - seconds) ? d : best))
+}
 
 /**
- * The questions a video prompt needs that the cards cannot answer (format, length, sound,
- * effects, palette), then one archive: the shot plan, a prompt per generation, the
- * pictures and the lines to voice (owner's notes, 24.11.2026).
+ * The questions a video prompt needs that the cards cannot answer (format, length, sound),
+ * then one archive: the shot plan, a prompt per generation, the pictures and the lines to
+ * voice (owner's notes, 24.11.2026). Effects, palette and wishes are said earlier, in the
+ * dialogue that builds the video prompt; the number of pictures is not asked: a clip takes
+ * those it needs (owner's notes 05.12, item 155).
  */
 export default function SceneExport({ scene, onClose }: { scene: Scene; onClose: () => void }) {
   const { t } = useI18n()
+  // The length of the last video prompt, else the scene's own estimate.
+  const lastPrompt = [...scene.chat].reverse().find((m) => m.kind === 'prompt' && m.seconds)
   const [options, setOptions] = useState<SceneExportOptions>({
     aspect: '16:9',
-    duration: 15,
+    duration: nearest(lastPrompt?.seconds || scene.seconds),
     dialogue: true,
     narration: false,
-    effects: '',
-    palette: '',
-    note: '',
-    images_per_clip: 5,
   })
+  const pictures = new Set([...scene.references.map((r) => r.image_id), ...scene.episode_references.map((r) => r.image_id)]).size
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const set = <K extends keyof SceneExportOptions>(key: K, value: SceneExportOptions[K]) =>
@@ -99,21 +106,6 @@ export default function SceneExport({ scene, onClose }: { scene: Scene; onClose:
               ))}
             </select>
           </label>
-          <label className="stack field grow" title={t('export.images.hint')}>
-            <span className="small muted">{t('export.images')}</span>
-            <select
-              className="input small"
-              value={options.images_per_clip}
-              disabled={busy}
-              onChange={(e) => set('images_per_clip', Number(e.target.value))}
-            >
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </label>
         </div>
 
         <div className="stack field">
@@ -128,47 +120,7 @@ export default function SceneExport({ scene, onClose }: { scene: Scene; onClose:
           </label>
         </div>
 
-        <label className="stack field">
-          <span className="small muted">{t('export.effects')}</span>
-          <input
-            className="input small"
-            value={options.effects}
-            maxLength={300}
-            disabled={busy}
-            placeholder={t('export.effects.placeholder')}
-            onChange={(e) => set('effects', e.target.value)}
-          />
-        </label>
-        <label className="stack field">
-          <span className="small muted">{t('export.palette')}</span>
-          <input
-            className="input small"
-            value={options.palette}
-            maxLength={300}
-            disabled={busy}
-            placeholder={t('export.palette.placeholder')}
-            onChange={(e) => set('palette', e.target.value)}
-          />
-        </label>
-        <label className="stack field">
-          <span className="small muted">{t('export.note')}</span>
-          <div className="row">
-            <AutoTextarea
-              className="input small grow"
-              value={options.note}
-              maxLength={1000}
-              disabled={busy}
-              placeholder={t('export.note.placeholder')}
-              onChange={(e) => set('note', e.target.value)}
-            />
-            <MicButton
-              disabled={busy}
-              onText={(text) => set('note', options.note.trim() ? `${options.note.trim()} ${text}` : text)}
-              onError={setError}
-            />
-          </div>
-        </label>
-
+        {pictures > IMAGE_LIMIT && <p className="warn small">{t('export.images.over', { n: pictures, limit: IMAGE_LIMIT })}</p>}
         {error && <p className="error small">{error}</p>}
         <div className="row wrap">
           <span className="spacer" />

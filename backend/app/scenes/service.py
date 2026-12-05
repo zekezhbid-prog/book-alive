@@ -58,8 +58,9 @@ together in sense (one action, one exchange, one chase) share an episode. "episo
 episode's number, from 1, the same for every scene of it; an episode's scenes follow each \
 other. "episode_title": a few words for an episode of several scenes, on its first scene; \
 "" otherwise. Do not join scenes that only happen to be near each other.
-- "characters": names of those who take part, as the text writes them. "location": the \
-name of the place, or an empty string.
+- "characters": names of those who take part, as the text writes them. When a scene calls \
+someone by a common word only ("the boys", "she", "the old man"), give the name the chapter \
+makes clear. "location": the name of the place, or an empty string.
 
 Reply with one JSON object and nothing else:
 {"scenes": [{"from": 0, "to": 4, "title": "", "summary": "", "episode": 1, \
@@ -451,7 +452,9 @@ For each sub-scene, in the language of the book:
 known), and a mark in the language of the book for a remembered or told event, for \
 example "a hut by the river - night, remembered".
 - "past": true for events a character tells or remembers.
-- "cast": who is on screen, as the text names them.
+- "cast": who is on screen, by name. When the text calls someone by a common word only \
+("the boys", "she", "the old man"), give the name the chapter makes clear (see "Named in \
+the chapter so far"); leave out who cannot be told.
 - "action": what is seen and heard, in the present tense, one thing after another. Only \
 what a camera can show: feelings through face, gesture and pause. Never write "he \
 remembers that..." - show the remembered events themselves.
@@ -543,6 +546,12 @@ def break_down(
             if not is_heading(paragraphs[n], book, title)
         )
 
+    so_far = _story_text(paragraphs[: last + 1], book, title)
+    named_in_chapter = ", ".join(
+        entity.name
+        for entity in (session.get(Entity, i) for i in entities_in(session, project.id, so_far, []))
+        if entity is not None
+    )
     message = "\n".join(
         [
             "Before the scene (context only):",
@@ -553,6 +562,10 @@ def break_down(
             "",
             "After the scene (context only):",
             numbered(last + 1, last + 3) or "(end of the chapter)",
+            "",
+            # The scene may say only "the boys" or "she": the chapter tells who they are
+            # (owner's notes 05.12, item 152).
+            "Named in the chapter so far: " + (named_in_chapter or "nobody"),
         ]
     )
     answer = model.invoke_json(
@@ -606,6 +619,10 @@ def break_down(
             }
         ]
     set_subscenes(scene, subscenes)
+    # Who the blocks put on screen is in the scene, even when its text only says "she".
+    scene.entity_ids = list(
+        dict.fromkeys([*scene.entity_ids, *(i for sub in subscenes for i in sub["entity_ids"])])
+    )
     session.commit()
 
 
@@ -888,6 +905,24 @@ def shared_cards(
     return [(e, next(iter(angles.mains(e.images, key)), None)) for e in ordered]
 
 
+def episode_pictures(
+    session: Session, project: Project, episode: Episode
+) -> tuple[list[Reference], list[dict]]:
+    """Every picture the episode's scenes take, each once, and every card of its scenes that
+    still lacks one, each once (owner's notes 05.12, item 153), in the scenes' order."""
+    pictures: dict[str, Reference] = {}
+    missing: dict[str, dict] = {}
+    for scene in sorted(episode.scenes, key=lambda s: s.position):
+        chapter = session.get(Chapter, scene.chapter_id)
+        if chapter is None:
+            continue
+        for ref in references(session, project, scene, chapter):
+            pictures.setdefault(ref.image.id, ref)
+        for need in missing_references(session, project, scene):
+            missing.setdefault(need["entity_id"], need)
+    return list(pictures.values()), list(missing.values())
+
+
 def missing_references(session: Session, project: Project, scene: Scene) -> list[dict]:
     """The pictures a scene would want and its cards do not have yet, by fixed rules and
     no model (owner's notes 26.11): a character's face and full-length view, one base
@@ -1038,6 +1073,29 @@ def _renumbered(prompt: str, numbers: list[int], pool: list[Reference]) -> tuple
     return prompt, [r.image.id for r in chosen]
 
 
+_THING = {KIND_CHARACTER: "a character", KIND_ITEM: "an object"}
+
+
+def _mention_all(prompt: str, refs: list[Reference]) -> str:
+    """Every picture that goes with the video is named in its prompt (owner's notes 05.12,
+    item 151): those the model left out are listed at the end by what they show, without
+    names, which video models do not know. `refs` are numbered as in the archive."""
+    named = {int(m.group(2)) for m in _REFERENCE.finditer(prompt)}
+    missing = [r for r in refs if r.number not in named]
+    if not missing:
+        return prompt
+
+    def shows(ref: Reference) -> str:
+        thing = _THING.get(ref.entity.kind, "the place")
+        if ref.role == "look":
+            return f"{thing}, its look in this scene"
+        view = ref.image.angle.replace("_", " ")
+        return f"{thing}, {view} view" if view else thing
+
+    listed = "; ".join(f"reference {r.number} - {shows(r)}" for r in missing)
+    return f"{prompt.rstrip()} Reference pictures: {listed}."
+
+
 def video_prompt(
     session: Session, model: TextModel, project: Project, scene: Scene, note: str
 ) -> tuple[str, list[str]]:
@@ -1051,7 +1109,19 @@ def video_prompt(
         "video_prompt", [SystemMessage(system), HumanMessage(context)], VideoAnswer
     )
     prompt, ids = _renumbered(answer.prompt.strip(), answer.references, pool)
+    if not ids:
+        # The model chose none: the pictures the scene has go with the video all the same.
+        ids = [r.image.id for r in references(session, project, scene, chapter)]
+    prompt = _mention_all(prompt, _numbered(ids, pool))
     return with_episode_line(session, project, scene, prompt), ids
+
+
+def _numbered(ids: list[str], pool: list[Reference]) -> list[Reference]:
+    by_id = {r.image.id: r for r in pool}
+    return [
+        Reference(n, by_id[i].image, by_id[i].entity, by_id[i].role)
+        for n, i in enumerate((i for i in ids if i in by_id), 1)
+    ]
 
 
 def refine_prompt(
@@ -1084,7 +1154,55 @@ def refine_prompt(
         "refine_prompt", [SystemMessage(REFINE_SYSTEM), HumanMessage(request)], VideoAnswer
     )
     prompt, ids = _renumbered(answer.prompt.strip(), answer.references, pool)
+    prompt = _mention_all(prompt, _numbered(ids, pool))
     return with_episode_line(session, project, scene, prompt), ids
+
+
+# ---------- length ----------
+
+# Spoken words a second, as the video prompt counts them; an action takes about two seconds.
+WORDS_PER_SECOND = 2.5
+ACTION_SECONDS = 2.0
+_QUOTED = re.compile(r"«([^»]*)»|\"([^\"]*)\"|“([^”]*)”|„([^“”]*)[“”]")
+_SENTENCE = re.compile(r"[^.!?…]+[.!?…]*")
+_SHOT_TIME = re.compile(r"(\d+(?:\.\d+)?)\s*[-–—]\s*(\d+(?:\.\d+)?)\s*s(?:ec)?\b", re.IGNORECASE)
+
+
+def _spoken_and_rest(text: str) -> tuple[list[str], str]:
+    """The spoken lines of a text and the rest of it. A paragraph that opens with a dash is
+    a line of dialogue up to the author's words between dashes."""
+    spoken: list[str] = []
+    rest: list[str] = []
+    for paragraph in text.split("\n"):
+        paragraph = paragraph.strip()
+        if paragraph[:1] in "—–-" and paragraph[1:2] == " ":
+            pieces = re.split(r"\s[—–]\s", paragraph[2:])
+            spoken += pieces[0::2]
+            rest += pieces[1::2]
+            continue
+        spoken += ["".join(m.groups(default="")) for m in _QUOTED.finditer(paragraph)]
+        rest.append(_QUOTED.sub(" ", paragraph))
+    return spoken, " ".join(rest)
+
+
+def estimate_seconds(text: str) -> int:
+    """About how long a scene runs on screen, from its text alone and with no model (owner's
+    notes 05.12, item 154): the spoken words at their pace and a couple of seconds for each
+    action told around them."""
+    spoken, rest = _spoken_and_rest(text)
+    words = sum(len(line.split()) for line in spoken)
+    actions = sum(1 for s in _SENTENCE.findall(rest) if len(s.split()) >= 2)
+    total = words / WORDS_PER_SECOND + actions * ACTION_SECONDS
+    return max(5, round(total)) if total else 0
+
+
+def prompt_seconds(prompt: str) -> int:
+    """About how long a video prompt runs: the end of its last timed shot, or an estimate of
+    one clip (5 to 15 seconds) from its spoken lines and actions."""
+    ends = [float(m.group(2)) for m in _SHOT_TIME.finditer(prompt)]
+    if ends:
+        return round(max(ends))
+    return min(15, max(5, estimate_seconds(prompt))) if prompt.strip() else 0
 
 
 EPISODE_LINE = "Episode references"
