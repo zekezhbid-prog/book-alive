@@ -5,7 +5,7 @@ import { ask } from '../dialogs'
 import { errorText, useI18n } from '../i18n'
 import { Composer } from './Composer'
 import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold, type RefItem } from './DrawDialog'
-import { CopyIcon, PaperclipIcon, RefreshIcon } from './icons'
+import { PaperclipIcon, RefreshIcon } from './icons'
 import { useShowPrompt } from '../showPrompt'
 import IconButton from './IconButton'
 import { MissingLinks } from './MissingLinks'
@@ -44,7 +44,6 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
   const [size, setSize] = useState<ImageSize>('16:9')
   // The frame a remark goes to after "Fix".
   const [fixing, setFixing] = useState('')
-  const [copied, setCopied] = useState(false)
   // "Change" by the prompt's status pressed: the field says what it changes (item 49).
   const [changing, setChanging] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
@@ -187,11 +186,6 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
       setError(errorText(t, e))
     }
   }
-  const copy = async () => {
-    await navigator.clipboard.writeText(scene.prompt)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1500)
-  }
 
   // Typed words: a remark on the frame after "Fix", wishes for a fuller description just
   // offered, a change of the prompt, or the note the first prompt is written with.
@@ -269,6 +263,7 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
           text={m.prompt}
           projectId={projectId}
           startOpen={n === lastPrompt}
+          copy={n === lastPrompt}
           tools={
             n === lastPrompt && (
               <IconButton
@@ -280,14 +275,7 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
               </IconButton>
             )
           }
-        >
-          {n === lastPrompt && m.prompt === scene.prompt && (
-            <button className={`btn ghost small ${copied ? 'on' : ''}`} onClick={copy}>
-              <CopyIcon />
-              {copied ? t('scene.copied') : t('scene.copy')}
-            </button>
-          )}
-        </PromptFold>
+        />
       )}
       {/* The pictures that go with the video, inside the prompt's message (item 82); the
           last one stays, an empty choice would mean "by the rules" again. */}
@@ -324,7 +312,7 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
         )}
         {busy && busy !== 'apply' && (
           <Bubble role="assistant">
-            <p className="muted">
+            <p className="chat-progress">
               {busy === 'prompt'
                 ? t('scene.build.busy')
                 : busy === 'enrich'

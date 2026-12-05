@@ -782,6 +782,9 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
           </div>
         </>
       )
+    // While the prompt in the reader's language is still being written, no "Draw" and no
+    // "Cancel" yet (owner's notes 05.12, item 156).
+    if (promptReady && half === 'local' && twoLang.waiting) return null
     if (promptReady)
       return (
         <div className="quick-replies">
@@ -857,6 +860,8 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
     )
   }
 
+  const liveLine = busy ? null : live()
+
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="dialog ref-chat">
@@ -925,7 +930,7 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
             ),
           )}
           {/* While the model works, only a grey line at the end (item 37). */}
-          {lines !== null && (busy ? live() : <Bubble role="assistant">{live()}</Bubble>)}
+          {lines !== null && (busy ? live() : liveLine && <Bubble role="assistant">{liveLine}</Bubble>)}
         </DialogLog>
         {error && <p className="error small">{error}</p>}
         <input

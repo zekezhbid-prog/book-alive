@@ -878,11 +878,15 @@ class RefLineOut(RefLine):
 
 def _ref_chat(session: SessionDep, entity: Entity) -> list[RefLineOut]:
     ids = {m.get("image_id") for m in entity.ref_chat or [] if m.get("image_id")}
-    alive = set(session.scalars(select(Image.id).where(Image.id.in_(ids))).all()) if ids else set()
+    # A picture drawn again keeps its id: the link names its current file (owner's notes
+    # 05.12, item 158), so the dialogue shows the new picture, not the cached old one.
+    alive = (
+        {i.id: _file_url(i) for i in session.scalars(select(Image).where(Image.id.in_(ids)))}
+        if ids
+        else {}
+    )
     return [
-        RefLineOut(
-            **m, image_url=f"/api/images/{m['image_id']}/file" if m.get("image_id") in alive else ""
-        )
+        RefLineOut(**m, image_url=alive.get(m.get("image_id") or "", ""))
         for m in entity.ref_chat or []
     ]
 

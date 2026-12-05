@@ -2,23 +2,36 @@ import { useEffect, useState } from 'react'
 import { api, type ModelInfo } from '../api'
 import { useI18n } from '../i18n'
 
-// One fetch of the drawing models per page load: every dialogue shows the same list.
-let loading: Promise<{ current: string; models: ModelInfo[] }> | null = null
+// The settings are read on every opening, so a model chosen in Settings shows at once (owner's
+// notes 05.12, item 147); the list of models is fetched once per connection and page load.
+const lists = new Map<string, Promise<ModelInfo[]>>()
 
-function drawingModels() {
-  loading ??= api
-    .settings()
-    .then(async (settings) => {
-      if (!settings.image_connection_id) return { current: settings.image_model, models: [] }
-      const all = await api.models(settings.image_connection_id)
-      const known = all.some((m) => m.kind !== 'unknown')
-      return { current: settings.image_model, models: all.filter((m) => !known || m.kind === 'image') }
-    })
-    .catch(() => {
-      loading = null
-      return { current: '', models: [] }
-    })
-  return loading
+function connectionModels(connectionId: string) {
+  let list = lists.get(connectionId)
+  if (!list) {
+    list = api.models(connectionId).then(
+      (all) => {
+        const known = all.some((m) => m.kind !== 'unknown')
+        return all.filter((m) => !known || m.kind === 'image')
+      },
+      () => {
+        lists.delete(connectionId)
+        return []
+      },
+    )
+    lists.set(connectionId, list)
+  }
+  return list
+}
+
+async function drawingModels(): Promise<{ current: string; models: ModelInfo[] }> {
+  try {
+    const settings = await api.settings()
+    if (!settings.image_connection_id) return { current: settings.image_model, models: [] }
+    return { current: settings.image_model, models: await connectionModels(settings.image_connection_id) }
+  } catch {
+    return { current: '', models: [] }
+  }
 }
 
 /**

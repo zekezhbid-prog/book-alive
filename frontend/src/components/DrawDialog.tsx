@@ -3,6 +3,8 @@ import { api } from '../api'
 import { errorText, useI18n } from '../i18n'
 import { FoldMark } from './FoldHead'
 import { zoomLink } from './Lightbox'
+import IconButton from './IconButton'
+import { CopyIcon } from './icons'
 
 /*
  * The parts every drawing dialogue is made of (owner's notes 29.11, item 76): the window of
@@ -92,6 +94,9 @@ interface PromptFoldProps {
   startOpen?: boolean
   /** On the right of the title: build again, copy, the language switch. */
   tools?: ReactNode
+  /** A copy icon after the tools: copies the text in the language shown (owner's notes 05.12,
+   *  item 146). */
+  copy?: boolean
   /** Under the text while open: the copy button, the references. */
   children?: ReactNode
   /** The project whose text model translates `text` when the switch asks for it. */
@@ -99,7 +104,7 @@ interface PromptFoldProps {
 }
 
 /** A prompt in a message, folded behind an arrow (owner's notes 29.11, item 82: "keep it"). */
-export function PromptFold({ title, text = '', body, startOpen = false, tools, children, projectId }: PromptFoldProps) {
+export function PromptFold({ title, text = '', body, startOpen = false, tools, copy = false, children, projectId }: PromptFoldProps) {
   const { t } = useI18n()
   const [open, setOpen] = useState(startOpen)
   const lang = useTranslated(projectId ?? '', text)
@@ -114,6 +119,11 @@ export function PromptFold({ title, text = '', body, startOpen = false, tools, c
         <span className="spacer" />
         {translated && open && <LangSwitch local={lang.local} onLocal={lang.choose} />}
         {tools}
+        {copy && open && (
+          <IconButton label={t('generate.copy')} small disabled={lang.waiting} onClick={() => void navigator.clipboard.writeText(lang.shown)}>
+            <CopyIcon />
+          </IconButton>
+        )}
       </div>
       {open && (
         <>

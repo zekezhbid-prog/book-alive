@@ -388,7 +388,7 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
         {busy && (
           <Bubble role="assistant">
             {/* The book is searched only until a prompt is planned (item 81). */}
-            <p className="muted">
+            <p className="chat-progress">
               {busy !== 'think'
                 ? t('images.drawing')
                 : item?.messages.some((m) => m.prompt)
