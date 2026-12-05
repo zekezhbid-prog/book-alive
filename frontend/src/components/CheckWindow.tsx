@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useI18n } from '../i18n'
 import { CloseIcon } from './icons'
+import { FoldMark } from './FoldHead'
 import IconButton from './IconButton'
 
 interface Props {
@@ -28,6 +29,25 @@ export default function CheckWindow({ title, onClose, children }: Props) {
       </div>
     </div>,
     document.body,
+  )
+}
+
+/** Earlier checks (reviews) below the choice, folded at first so they do not crowd the
+ * window; each opens its result, whose cross comes back here (owner's notes 05.12, items
+ * 164, 167). */
+export function PastList({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  if (!count) return null
+  return (
+    <div className="stack past-list">
+      <button className="fold prompt-fold-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <FoldMark open={open} />
+        <span className="small muted">
+          {title} ({count})
+        </span>
+      </button>
+      {open && children}
+    </div>
   )
 }
 

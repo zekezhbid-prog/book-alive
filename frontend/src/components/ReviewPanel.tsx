@@ -15,7 +15,7 @@ import { errorText, useI18n, type MessageKey } from '../i18n'
 import { savesSettled } from '../saveQueue'
 import BetaReader from './BetaReader'
 import ChapterStats from './ChapterStats'
-import CheckWindow, { CheckProgress, useWhen } from './CheckWindow'
+import CheckWindow, { CheckProgress, PastList, useWhen } from './CheckWindow'
 import SelectAll from './SelectAll'
 import { AiMark, TrashIcon } from './icons'
 import IconButton from './IconButton'
@@ -149,7 +149,12 @@ export default function ReviewPanel({ project, chapterId, onChanged }: Props) {
       <ChapterStats project={project} busy={busy} />
       <BetaReader project={project} chapterId={chapterId} busy={job !== null} onBusy={setBetaBusy} />
       {open && offer && (
-        <CheckWindow title={t(`review.${open}` as MessageKey)} onClose={() => setOpen(null)}>
+        // The cross of a result goes back to this check's window, where a new one starts;
+        // the cross of that window closes it (owner's notes 05.12, item 167).
+        <CheckWindow
+          title={t(`review.${open}` as MessageKey)}
+          onClose={() => (shown[open] && job?.kind !== open ? show(open, null) : setOpen(null))}
+        >
           {job?.kind === open ? (
             <CheckProgress text={job.text} done={job.done} total={job.total} />
           ) : (
@@ -161,7 +166,6 @@ export default function ReviewPanel({ project, chapterId, onChanged }: Props) {
                   project={project}
                   run={shown[open]}
                   onRun={(next) => show(open, next)}
-                  onAgain={() => show(open, null)}
                   onLeave={() => setOpen(null)}
                   onChanged={onChanged}
                 />
@@ -209,14 +213,13 @@ interface ResultProps {
   project: Project
   run: ReviewRun
   onRun: (run: ReviewRun) => void
-  onAgain: () => void
   /** A remark's place was opened in the book: the window steps aside. */
   onLeave: () => void
   onChanged?: () => void
 }
 
 /** The remarks of one check, new or kept, with "Fix all" for typesetting. */
-function RunResult({ project, run, onRun, onAgain, onLeave, onChanged }: ResultProps) {
+function RunResult({ project, run, onRun, onLeave, onChanged }: ResultProps) {
   const { t } = useI18n()
   const navigate = useNavigate()
   const [fixing, setFixing] = useState(false)
@@ -250,13 +253,8 @@ function RunResult({ project, run, onRun, onAgain, onLeave, onChanged }: ResultP
   }
   return (
     <>
-      <div className="row">
-        <div className="stack grow">
-          <RunLine project={project} run={run} />
-        </div>
-        <button className="btn small" onClick={onAgain}>
-          {t('review.again')}
-        </button>
+      <div className="stack">
+        <RunLine project={project} run={run} />
       </div>
       {error && <p className="error">{error}</p>}
       {fixed && <p className="notice">{fixed}</p>}
@@ -433,8 +431,7 @@ function CheckSetup({ project, kind, offer, initial, onStart, onOpen }: SetupPro
       </div>
       {error && <p className="error">{error}</p>}
       {kept.length > 0 && (
-        <>
-          <h4>{t('review.history')}</h4>
+        <PastList title={t('review.history')} count={kept.length}>
           <ul className="history">
             {kept.map((brief) => (
               <li key={brief.id}>
@@ -450,7 +447,7 @@ function CheckSetup({ project, kind, offer, initial, onStart, onOpen }: SetupPro
               </li>
             ))}
           </ul>
-        </>
+        </PastList>
       )}
     </>
   )

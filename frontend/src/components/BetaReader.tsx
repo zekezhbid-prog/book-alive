@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { api, type BetaReview, type Project } from '../api'
 import { askDelete } from '../dialogs'
 import { errorText, useI18n, type MessageKey } from '../i18n'
-import CheckWindow, { CheckProgress, useWhen } from './CheckWindow'
+import CheckWindow, { CheckProgress, PastList, useWhen } from './CheckWindow'
 import { AiMark, TrashIcon } from './icons'
 import SelectAll from './SelectAll'
 import IconButton from './IconButton'
@@ -129,7 +129,8 @@ export default function BetaReader({ project, chapterId, busy, onBusy }: Props) 
         <AiMark title={t('review.engine.ai')} />
       </button>
       {open && (
-        <CheckWindow title={t('beta.title')} onClose={() => setOpen(false)}>
+        // A review's cross goes back to the reader's window (owner's notes 05.12, items 164, 167).
+        <CheckWindow title={t('beta.title')} onClose={() => (shown && !job ? setShown(null) : setOpen(false))}>
           {job ? (
             <CheckProgress
               text={
@@ -145,23 +146,14 @@ export default function BetaReader({ project, chapterId, busy, onBusy }: Props) 
               {error && <p className="error">{error}</p>}
               {shown && shown.length > 0 ? (
                 <>
-                  <div className="row">
-                    <span className="spacer" />
-                    <button className="btn small" onClick={() => setShown(null)}>
-                      {t('beta.again')}
-                    </button>
-                  </div>
                   <ReviewList project={project} reviews={shown} full onRemove={remove} onLeave={() => setOpen(false)} />
                 </>
               ) : (
                 <>
                   <BetaSetup project={project} initial={chapterId} onStart={run} />
-                  {reviews.length > 0 && (
-                    <>
-                      <h4>{t('beta.history')}</h4>
-                      <ReviewList project={project} reviews={reviews} onOpen={(r) => setShown([r])} onRemove={remove} />
-                    </>
-                  )}
+                  <PastList title={t('beta.history')} count={reviews.length}>
+                    <ReviewList project={project} reviews={reviews} onOpen={(r) => setShown([r])} onRemove={remove} />
+                  </PastList>
                 </>
               )}
             </>

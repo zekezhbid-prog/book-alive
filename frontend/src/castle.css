@@ -964,3 +964,6 @@ p.lacks { font: 14px/1.5 var(--sans); color: var(--muted); }
   .guide-dots button { width: 9px; height: 9px; }
   .guide-nav .btn { padding: 8px 12px; flex: none; }
 }
+/* 05.12, item 164: a confirmation ("Delete?") is always in front, also over a check window,
+   which is put into the page after it. */
+.overlay:has(.dialog.ask) { z-index: 90; }
