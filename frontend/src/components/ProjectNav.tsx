@@ -39,6 +39,7 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
   const { pathname, search } = useLocation()
   const { entityId, sceneId } = useParams()
   const base = `/projects/${project.id}`
+  const inSceneWindow = !!sceneId || new URLSearchParams(search).has('episode')
   // The search dialogs start from the chapter the user was last reading.
   useEffect(() => {
     if (!activeChapter) return
@@ -207,7 +208,9 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
                     className={`chapter-link entity-link grow ${openEpisode === item.episode_id && !sceneId ? 'active' : ''}`}
                     onClick={() => {
                       setEpisodeOpen(item.episode_id, true)
-                      navigate(`${base}/scenes?episode=${item.episode_id}`)
+                      // One scene or episode open at a time (owner's notes 05.12, item 148):
+                      // from another one, it takes its place in the history.
+                      navigate(`${base}/scenes?episode=${item.episode_id}`, { replace: inSceneWindow })
                     }}
                   >
                     <span>{item.episode_title || t('book.untitled')}</span>
@@ -218,7 +221,7 @@ export default function ProjectNav({ project, activeChapter, onAddChapter, onMov
               <button
                 className={`chapter-link entity-link ${grouped ? 'nav-in-episode' : 'nav-in-chapter'} ${item.id === sceneId ? 'active' : ''}`}
                 hidden={folded || (grouped && !episodeOpen)}
-                onClick={() => navigate(`${base}/scenes/${item.id}`)}
+                onClick={() => navigate(`${base}/scenes/${item.id}`, { replace: !!sceneId })}
               >
                 <span>{grouped ? t('scene.number', { n: item.position + 1 }) : item.title || t('book.untitled')}</span>
                 {item.stale && <span className="dot" title={t('scene.stale')} />}

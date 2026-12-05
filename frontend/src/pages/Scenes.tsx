@@ -21,7 +21,7 @@ import { MissingLinks } from '../components/MissingLinks'
 import SceneExport from '../components/SceneExport'
 import { SceneDialog } from '../components/SceneDialog'
 import SceneEdit from '../components/SceneEdit'
-import { useCardClose } from '../spots'
+import { useCardUp } from '../spots'
 import ProjectHeader from '../components/ProjectHeader'
 import ProjectNav from '../components/ProjectNav'
 import DescriptionEditor from '../components/DescriptionEditor'
@@ -30,7 +30,7 @@ import { saveView, useView } from '../view'
 import { ask, askDelete } from '../dialogs'
 import { ProposalList } from '../components/SceneProposals'
 import AiNotice, { useTextModelReady } from '../components/AiNotice'
-import { DownloadIcon, GoldSparklesSymbol, GoldPlusSymbol, PencilIcon, PlusIcon, RefreshIcon, StarIcon, TrashIcon, UploadIcon } from '../components/icons'
+import { DownloadIcon, GoldSparklesSymbol, GoldPlusSymbol, MergeIcon, PencilIcon, PlusIcon, RefreshIcon, StarIcon, TrashIcon, UploadIcon } from '../components/icons'
 import FoldHead from '../components/FoldHead'
 import IconButton from '../components/IconButton'
 
@@ -48,12 +48,11 @@ export default function Scenes() {
   const [project, setProject] = useState<Project | null>(() => peek.project(projectId) ?? null)
   const [list, setList] = useState<SceneBrief[] | null>(() => peek.scenes(projectId) ?? null)
   const [scene, setScene] = useState<Scene | null>(() => (sceneId && peek.scene(sceneId)) || null)
-  // ✕ of a scene or an episode: back to where it was opened from (owner's notes 30.11, item 113).
-  const closeScene = useCardClose(
-    `/projects/${projectId}/scenes/${sceneId}`,
-    scene && scene.episode_size > 1 ? `/projects/${projectId}/scenes?episode=${scene.episode_id}` : `/projects/${projectId}/scenes`,
-  )
-  const closeEpisode = useCardClose(`/projects/${projectId}/scenes?episode=${episodeId}`, `/projects/${projectId}/scenes`)
+  // ✕ of a scene: its episode, or the tiles when it has none; ✕ of an episode: the tiles
+  // (owner's notes 05.12, item 148).
+  const tiles = `/projects/${projectId}/scenes`
+  const closeScene = useCardUp(scene && scene.episode_size > 1 ? `${tiles}?episode=${scene.episode_id}` : tiles)
+  const closeEpisode = useCardUp(tiles)
   const [error, setError] = useState('')
   const [splitting, setSplitting] = useState(false)
   const view = useView({ id: projectId, mode: project?.mode ?? 'reader' })
@@ -153,6 +152,10 @@ export default function Scenes() {
                 onDelete={remove}
                 others={(list ?? []).filter((s) => s.chapter_id === scene.chapter_id)}
                 onGrouped={loadList}
+                onMerged={(id) => {
+                  loadList()
+                  navigate(`/projects/${projectId}/scenes/${id}`, { replace: true })
+                }}
               />
             )}
           </div>
@@ -421,9 +424,11 @@ interface ViewProps {
   /** The scenes of the scene's chapter (item 124). */
   others: SceneBrief[]
   onGrouped: () => void
+  /** The scene was merged with a neighbour of its episode into this one (item 149). */
+  onMerged: (sceneId: string) => void
 }
 
-function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onDelete, others, onGrouped }: ViewProps) {
+function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onDelete, others, onGrouped, onMerged }: ViewProps) {
   const { t } = useI18n()
   const aiReady = useTextModelReady()
   const [error, setError] = useState('')
@@ -482,6 +487,25 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
     }
     setRefreshing(false)
   }
+  // "Merge" in a scene of an episode (owner's notes 05.12, item 149): with the scene before
+  // or after it, without a model, the same join as the episode's "Merge".
+  const [mergeMenu, setMergeMenu] = useState(false)
+  const episodeScenes = scene.episode_size > 1 ? others.filter((s) => s.episode_id === scene.episode_id).sort((a, b) => a.position - b.position) : []
+  const neighbours = [
+    episodeScenes.find((s) => s.position === scene.position - 1),
+    episodeScenes.find((s) => s.position === scene.position + 1),
+  ].filter((s): s is SceneBrief => s !== undefined)
+  const mergeWith = async (other: SceneBrief) => {
+    setMergeMenu(false)
+    if (!(await ask(t('episode.merge.confirm', { n: 2 })))) return
+    setError('')
+    try {
+      const ids = other.position < scene.position ? [other.id, scene.id] : [scene.id, other.id]
+      onMerged((await api.mergeScenes(scene.episode_id, ids)).id)
+    } catch (e) {
+      setError(errorText(t, e))
+    }
+  }
   const section = (kind: EntityKind) => sectionOf(kind)
   // A place's own view (owner's notes 26.11) has no caption here, only a character's.
   const describe = (main: boolean, angle: string, look: string) =>
@@ -501,6 +525,26 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
         >
           <StarIcon on={scene.starred} />
         </IconButton>
+        {neighbours.length > 0 && (
+          <span className="add-sample">
+            <IconButton label={t('scene.merge.with')} small aria-expanded={mergeMenu} onClick={() => setMergeMenu(!mergeMenu)}>
+              <MergeIcon />
+            </IconButton>
+            {mergeMenu && (
+              <div className="add-sample-menu" role="menu">
+                <span className="faint small">{t('scene.merge.with')}</span>
+                {neighbours.map((other) => (
+                  <button key={other.id} role="menuitem" className="btn ghost small" onClick={() => void mergeWith(other)}>
+                    {t(other.position < scene.position ? 'scene.merge.prev' : 'scene.merge.next', {
+                      n: other.position + 1,
+                      title: other.title || t('book.untitled'),
+                    })}
+                  </button>
+                ))}
+              </div>
+            )}
+          </span>
+        )}
         {/* Saving the scene and deleting it are icons beside the ✕ (owner's notes 26.11). */}
         <IconButton
           label={t('export.button')} small
@@ -552,7 +596,8 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
       <FoldHead
         title={t('scene.references')}
         open={fold.refs}
-        ready={!scene.participants.length || !scene.missing.length}
+        // Nobody in the scene: no tick either (owner's notes 05.12, item 160).
+        ready={scene.participants.length > 0 && !scene.missing.length}
         onToggle={() => setFold((now) => ({ ...now, refs: !now.refs }))}
       >
         {/* Two arrows: the scene's cards and pictures found again, no model (item 125). */}
@@ -570,7 +615,8 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
       )}
       {/* What the scene still lacks, at a glance (owner's notes 28.11, item 49). */}
       {!scene.participants.length ? (
-        <p className="scene-status ok small">✓ {t('scene.status.refs.none')}</p>
+        // Nobody to draw: a plain faint "not needed", no tick, nothing to add (item 160).
+        <p className="scene-status faint small">{t('scene.status.refs.none')}</p>
       ) : scene.missing.length ? (
         // Every name opens its card's references window (owner's notes 03.12, items 140, 142).
         <MissingLinks

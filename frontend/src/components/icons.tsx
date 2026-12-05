@@ -338,6 +338,15 @@ export function MoveIcon() {
   )
 }
 
+/** Two pieces joined into one: merge a scene with its neighbour (owner's notes 05.12, item 149). */
+export function MergeIcon() {
+  return (
+    <svg {...stroke}>
+      <path d="M6 4v5a3 3 0 0 0 3 3h6a3 3 0 0 1 3 3v5M18 4v5a3 3 0 0 1-3 3M12 12v8" />
+    </svg>
+  )
+}
+
 /** A key: the tab of objects (weapons, keys, letters). */
 export function KeyIcon() {
   return (

@@ -707,6 +707,36 @@ def test_a_rebuilt_scene_spreads_its_blocks_in_place(session, book):
     assert made[1].summary.startswith("Внутри мельницы\nЛана молча")
 
 
+def test_scenes_of_an_episode_never_share_a_title(session, book):
+    """Owner's notes 05.12, item 150: blocks in one place get the same heading; the titles of
+    an episode's scenes are told apart by what happens in each."""
+    first = _scene(session, book)
+    same = {
+        "subscenes": [
+            {**BREAKDOWN["subscenes"][0], "heading": "У мельницы"},
+            {**BREAKDOWN["subscenes"][1], "heading": "У мельницы"},
+        ]
+    }
+    service.break_down(session, BreakdownModel(same), book, first, book.mill)
+    made = service.spread(session, first)
+    titles = [s.title for s in made]
+    assert len(set(titles)) == 2
+    assert titles == [
+        "У мельницы: Ростан подходит к мельнице",
+        "У мельницы: Лана молча протягивает ключ",
+    ]
+
+
+def test_distinct_titles_number_what_the_words_cannot_tell_apart():
+    class Item:
+        def __init__(self, title):
+            self.title = title
+
+    items = [Item("Ночь"), Item("Ночь"), Item("Утро")]
+    service.distinct_titles([(items[0], "Шторм"), (items[1], "Шторм"), (items[2], "Шторм")])
+    assert [i.title for i in items] == ["Ночь: Шторм (1)", "Ночь: Шторм (2)", "Утро"]
+
+
 def test_episode_references_go_with_every_scene(client, session, book):
     scene = _scene(session, book)
     key = style_key(book)

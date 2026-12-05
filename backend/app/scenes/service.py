@@ -37,7 +37,8 @@ The paragraphs are numbered from 0.
 A scene is a continuous stretch of the text in one place and time. Rules:
 - Cover every paragraph, in order, with no gaps and no overlaps.
 - "from" and "to" are paragraph numbers, inclusive.
-- "title": a few words, in the language of the chapter.
+- "title": a few words, in the language of the chapter. Scenes of one episode never \
+share a title: each names what happens in it.
 - "summary": one or two sentences in the language of the chapter: what happens in the \
 scene. It only tells the scenes apart in a list; the scene's text for the screen is \
 written later from the paragraphs.
@@ -144,6 +145,34 @@ def paragraphs_of(chapter: Chapter) -> list[str]:
 
 def _folded(text: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", " ", text).casefold().split())
+
+
+def _clue(hint: str, words: int = 5) -> str:
+    """The first words of a scene's first sentence: what tells it apart from a namesake."""
+    sentence = re.split(r"[.!?…\n]", hint.strip(), maxsplit=1)[0]
+    return " ".join(sentence.split()[:words]).strip(" ,;:—-")
+
+
+def distinct_titles(pairs: list) -> None:
+    """Scenes of one episode never share a title (owner's notes 05.12, item 150): a repeated
+    title gets the first words of what happens in the scene (`hint`: its action or summary),
+    and titles the words cannot tell apart get a number. `pairs`: (scene, hint), in order."""
+    counts: dict[str, int] = {}
+    for scene, _ in pairs:
+        counts[_folded(scene.title)] = counts.get(_folded(scene.title), 0) + 1
+    for scene, hint in pairs:
+        clue = _clue(hint)
+        if counts[_folded(scene.title)] > 1 and clue and _folded(clue) not in _folded(scene.title):
+            scene.title = f"{scene.title}: {clue}"[:300]
+    totals: dict[str, int] = {}
+    for scene, _ in pairs:
+        totals[_folded(scene.title)] = totals.get(_folded(scene.title), 0) + 1
+    seen: dict[str, int] = {}
+    for scene, _ in pairs:
+        key = _folded(scene.title)
+        if totals[key] > 1:
+            seen[key] = seen.get(key, 0) + 1
+            scene.title = f"{scene.title[:290]} ({seen[key]})"
 
 
 def is_heading(paragraph: str, project_title: str, chapter_title: str) -> bool:
@@ -344,6 +373,7 @@ def _join_proposed_episode(
     scene.episode = target
     for n, member in enumerate(members):
         member.position = n
+    distinct_titles([(m, m.summary) for m in members])
 
 
 # A stretch marked by hand longer than this is broken into scenes of one episode at once
@@ -628,6 +658,10 @@ def spread(session: Session, scene: Scene) -> list[Scene]:
         target.title = (block["heading"] or f"{episode.title} {n + 1}")[:300]
         target.entity_ids = list(block.get("entity_ids") or scene.entity_ids)
         set_subscenes(target, [block])
+    distinct_titles(
+        [(s, s.summary) for s in episode.scenes if s not in made]
+        + [(target, block.get("action", "")) for target, block in zip(made, blocks)]
+    )
     session.commit()
     return made
 

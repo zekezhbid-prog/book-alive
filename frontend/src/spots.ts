@@ -116,3 +116,16 @@ export function useCardClose(cardPath: string, fallback: string) {
     else navigate(back - here)
   }
 }
+
+/** The ✕ of a scene or an episode (owner's notes 05.12, item 148): one level up, the
+ *  scene's episode or the tiles of all scenes, whatever it was opened from. When the step
+ *  before is that very page it is gone back to (with its scroll); otherwise the page is put
+ *  in place of the closed one, so windows never pile up behind each other. */
+export function useCardUp(target: string) {
+  const navigate = useNavigate()
+  return () => {
+    const here = step()
+    if (here > 0 && spots[here - 1]?.path === target) navigate(-1)
+    else navigate(target, { replace: true })
+  }
+}
