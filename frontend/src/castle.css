@@ -812,6 +812,21 @@ select option { background: #15130f; color: var(--text); }
 .subscene-body { margin-top: 0; }
 /* 30.11, item 130: the "in question" toggle a size larger. */
 .btn.icon-btn.uncertain-toggle > svg { width: 22px; height: 22px; }
+/* 05.12, item 166: "in question" on fills the whole button gold, so it no longer reads as
+   help; off is a plain icon. On a touch screen the pointer's glow does not stay behind after
+   a tap, so every tap visibly switches it. */
+.btn.icon-btn.uncertain-toggle[aria-pressed="true"],
+.btn.icon-btn.uncertain-toggle[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--gold); border-color: rgba(150, 90, 5, 0.6); color: #1a0f04;
+  box-shadow: inset 0 1px 0 rgba(255, 246, 214, 0.8), 0 0 12px rgba(255, 190, 70, 0.35);
+}
+.btn.icon-btn.uncertain-toggle[aria-pressed="true"] > svg { filter: none; }
+@media (hover: none) {
+  .btn.icon-btn.uncertain-toggle[aria-pressed="false"]:hover {
+    background: transparent; border-color: transparent; color: var(--muted); box-shadow: none;
+  }
+  .btn.icon-btn.uncertain-toggle[aria-pressed="false"]:hover > svg { filter: none; }
+}
 /* 30.11, item 107: an empty section of the list says so and how cards appear. */
 .nav-empty p { margin: 0 0 6px; }
 .nav-empty p:first-child { color: var(--muted); }

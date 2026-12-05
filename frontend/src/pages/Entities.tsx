@@ -63,6 +63,8 @@ export default function Entities({ kind }: { kind: EntityKind }) {
   useEffect(() => setPicked(new Set()), [projectId, section])
   const view = useView({ id: projectId, mode: project?.mode ?? 'reader' })
   const [error, setError] = useState('')
+  // Presses of "in question": only the last one updates the list (item 166).
+  const uncertainPress = useRef(0)
 
   const fail = useCallback((e: unknown) => setError(errorText(t, e)), [t])
   const loadList = useCallback(() => {
@@ -153,12 +155,20 @@ export default function Entities({ kind }: { kind: EntityKind }) {
     extra: item.stale ? <span className="dot" title={t('entities.stale.hint')} /> : undefined,
     faded: item.uncertain,
   })
+  // Owner's notes 05.12, item 166: a new list makes the open card be fetched again, so the
+  // list follows only after the server has the new value (before, the fetch could bring the
+  // old one back and every second press seemed lost); of quick presses only the last counts.
   const setUncertain = (id: string, uncertain: boolean) => {
-    setList((had) => had && had.map((e) => (e.id === id ? { ...e, uncertain } : e)))
-    api.setEntityUncertain(id, uncertain).catch((e) => {
-      fail(e)
-      loadList()
-    })
+    const press = ++uncertainPress.current
+    api.setEntityUncertain(id, uncertain).then(
+      () => {
+        if (press === uncertainPress.current) setList((had) => had && had.map((e) => (e.id === id ? { ...e, uncertain } : e)))
+      },
+      (e) => {
+        fail(e)
+        loadList()
+      },
+    )
   }
 
   const cancel = () =>
@@ -459,7 +469,8 @@ function Card({ onClose, onDelete, onRebuild, onUncertain, entity, projectId, on
             aria-pressed={Boolean(entity.uncertain)}
             onClick={() => onUncertain(!entity.uncertain)}
           >
-            <QuestionIcon filled={Boolean(entity.uncertain)} />
+            {/* On: the whole button is gold (item 166), the mark itself stays a plain one. */}
+            <QuestionIcon />
           </IconButton>
           <IconButton
             label={t('improve.button')}

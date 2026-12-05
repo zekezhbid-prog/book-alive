@@ -14,7 +14,7 @@ import { errorText, useI18n } from '../i18n'
 import { askDelete } from '../dialogs'
 import AiNotice, { useTextModelReady } from './AiNotice'
 import { Composer } from './Composer'
-import { BoldPlusIcon, CloseIcon, GearIcon, SaveIcon, TrashIcon } from './icons'
+import { CloseIcon, GearIcon, PlusIcon, SaveIcon, TrashIcon } from './icons'
 import IconButton from './IconButton'
 
 interface Props {
@@ -233,21 +233,14 @@ export default function ChatPanel({ projectId, chapters, chapterId, canSuggest, 
       <div className="row chat-head">
         <h4>{t('chat.title')}</h4>
         <span className="spacer" />
-        <button
-          className="btn primary nav-action"
-          onClick={newChat}
-          disabled={waiting}
-          title={t('chat.new')}
-          aria-label={t('chat.new')}
-        >
-          <BoldPlusIcon />
-        </button>
+        {/* The plus and the cross look like a card's cross: grey without a frame, a gold
+            frame and a gold icon under the pointer (owner's notes 05.12, item 161). */}
+        <IconButton label={t('chat.new')} onClick={newChat} disabled={waiting}>
+          <PlusIcon />
+        </IconButton>
         {onClose && (
-          <IconButton
-            label={t('chat.close')} small
-            onClick={onClose}
-          >
-            <CloseIcon />
+          <IconButton label={t('chat.close')} className="card-close" onClick={onClose}>
+            ✕
           </IconButton>
         )}
       </div>
