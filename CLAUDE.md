@@ -8,6 +8,8 @@ compete, code quality wins.
 The agreed product decisions are in `docs/decisions.md` (Russian). Read it before changing
 behaviour; it records what the owner chose and what was deliberately left out.
 
+Архитектура: перед новым модулем или крупной правкой читать docs/arhitektura.md (скилл arhitektura).
+
 ## Commands
 
 Backend (from `backend/`, Python 3.12 via uv):
