@@ -119,3 +119,6 @@ demo/                a short original story used for demos and end-to-end checks
 7. Docker, shared password for hosting, Alembic migrations, README - written; the Docker
    setup has not been run (no Docker on the development machine). Opening the repository
    is the owner's call.
+
+## Замечания и этапы (с 11.12.2026)
+Замечания — `docs/zamechaniya.md`, этапы — `docs/etapy.md` в корне проекта. Новые замечания и этапы (надиктованные, из Telegram, от любого агента) записывать только туда: сверху, с датой, `- [ ]`; сделанное отмечать `- [x]` с датой. Строка `СРОЧНО` первой в замечаниях — метка срочности.

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api, sectionOf, type Chapter, type EntityKind, type Project } from '../api'
 import { useI18n, type MessageKey } from '../i18n'
@@ -12,6 +13,8 @@ export interface NamedEntity {
   id: string
   kind: EntityKind
   names: string[]
+  blurb?: string
+  cover?: string
 }
 
 interface Props {
@@ -234,19 +237,78 @@ function buildLinker(projectId: string, entities: NamedEntity[]): Linker {
       const entity = targets.get(match[1].toLowerCase())
       if (!entity) continue
       out.push(text.slice(last, match.index))
-      const section = sectionOf(entity.kind)
       out.push(
-        <Link
-          key={`${keyPrefix}:${match.index}`}
-          className={`name ${entity.kind}`}
-          to={`/projects/${projectId}/${section}/${entity.id}`}
-        >
-          {match[0]}
-        </Link>,
+        <NameLink
+          key={`${keyPrefix}:${match.index}:${entity.id}`}
+          entity={entity}
+          projectId={projectId}
+          text={match[0]}
+        />,
       )
       last = match.index + match[0].length
     }
     out.push(text.slice(last))
     return out
   }
+}
+
+// Краткая карточка берёт данные из уже загруженного списка. Касание сразу открывает ссылку.
+function NameLink({ projectId, entity, text }: { projectId: string; entity: NamedEntity; text: string }) {
+  const hint = useId()
+  const [anchor, setAnchor] = useState<DOMRect | null>(null)
+  const show = (link: HTMLAnchorElement) => {
+    if (entity.cover || entity.blurb || text !== entity.names[0]) setAnchor(link.getBoundingClientRect())
+  }
+
+  useEffect(() => {
+    if (!anchor) return
+    const hide = () => setAnchor(null)
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') hide()
+    }
+    window.addEventListener('keydown', escape)
+    window.addEventListener('scroll', hide, true)
+    window.addEventListener('resize', hide)
+    return () => {
+      window.removeEventListener('keydown', escape)
+      window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('resize', hide)
+    }
+  }, [anchor])
+
+  // Выносим подсказку за пределы прокручиваемого текста и оставляем место у края окна.
+  const above = anchor && anchor.top > window.innerHeight / 2
+  return (
+    <>
+      <Link
+        className={`name ${entity.kind}`}
+        to={`/projects/${projectId}/${sectionOf(entity.kind)}/${entity.id}`}
+        aria-describedby={anchor ? hint : undefined}
+        onPointerEnter={(e) => e.pointerType === 'mouse' && show(e.currentTarget)}
+        onPointerLeave={() => setAnchor(null)}
+        onFocus={(e) => e.currentTarget.matches(':focus-visible') && show(e.currentTarget)}
+        onBlur={() => setAnchor(null)}
+      >
+        {text}
+      </Link>
+      {anchor && createPortal(
+        <div
+          id={hint}
+          role="tooltip"
+          className="name-preview row"
+          style={{
+            left: Math.max(12, Math.min(anchor.left, document.documentElement.clientWidth - 312)),
+            ...(above ? { bottom: window.innerHeight - anchor.top + 8 } : { top: anchor.bottom + 8 }),
+          }}
+        >
+          {entity.cover && <img src={entity.cover} alt="" />}
+          <div className="grow">
+            <b>{entity.names[0]}</b>
+            {entity.blurb && <div className="small">{entity.blurb}</div>}
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
+  )
 }

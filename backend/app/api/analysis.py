@@ -9,6 +9,7 @@ from app.analysis import card as card_rebuild
 from app.analysis import card_rules, deep, prompts, runner
 from app.analysis import entities as analysis
 from app.db import SessionDep
+from app.image_output import file_url
 from app.images import angles
 from app.images.styles import style_key
 from app.llm import registry
@@ -129,8 +130,8 @@ class MergeRequest(BaseModel):
 class ImproveRequest(BaseModel):
     # What the author wants improved; also kept on the card as a note.
     wishes: str = Field("", max_length=4000)
-    # Another card of the same kind to fold in first (see `card_rules.merge_main`).
-    merge_with: str | None = None
+    # Для старых клиентов по-прежнему принимаем один идентификатор.
+    merge_with: list[str] | str | None = None
     # Read every chapter anew and replace the facts, instead of adding to them.
     scratch: bool = False
     # Only the merge, by the same rules: no model is called.
@@ -296,14 +297,10 @@ def improve_entity(entity_id: str, body: ImproveRequest, session: SessionDep) ->
     entity = session.get(Entity, entity_id)
     if entity is None:
         raise HTTPException(404, "entity_not_found")
-    other = session.get(Entity, body.merge_with) if body.merge_with else None
-    if body.merge_with and (
-        other is None
-        or other.id == entity.id
-        or (other.project_id, other.kind) != (entity.project_id, entity.kind)
-    ):
-        raise HTTPException(422, "bad_merge")
-    if body.merge_only and other is None:
+    selection = body.merge_with or []
+    ids = [selection] if isinstance(selection, str) else selection
+    cards = card_rules.merge_candidates(session, entity, ids)
+    if cards is None or (body.merge_only and not ids):
         raise HTTPException(422, "bad_merge")
     if not body.merge_only:
         if runner.active_run(session, entity.project_id):
@@ -312,12 +309,8 @@ def improve_entity(entity_id: str, body: ImproveRequest, session: SessionDep) ->
             TextModel(session, entity.project_id, "analysis")
         except ModelNotConfigured as exc:
             raise HTTPException(409, str(exc)) from exc
-    if other is not None:
-        main, folded = card_rules.merge_main(entity, other)
-        notes = [*(main.author_notes or []), *(folded.author_notes or [])]
-        analysis.merge_by_hand(session, main, folded)
-        main.author_notes = list(dict.fromkeys(notes))
-        entity = main
+    if ids:
+        entity = card_rules.merge_cards(session, cards)
     if body.merge_only:
         session.commit()
         return ImproveOut(entity_id=entity.id)
@@ -405,7 +398,7 @@ def _cover(images: list[Image], current_style: str) -> str:
         images,
         key=lambda i: (i.style_key != current_style, not i.is_main, *angles.rank(i)),
     )
-    return f"/api/images/{best.id}/file"
+    return file_url(best)
 
 
 @router.get("/projects/{project_id}/entities")

@@ -44,7 +44,7 @@ export default function Book() {
   useEffect(() => {
     reloadProject()
     const named = (kind: EntityKind) => (list: EntityBrief[]) =>
-      list.map((e) => ({ id: e.id, kind, names: [e.name, ...e.aliases] }))
+      list.map(({ id, name, aliases, blurb, cover }) => ({ id, kind, names: [name, ...aliases], blurb, cover }))
     Promise.all([
       api.entities(projectId, 'character').then(named('character')),
       api.entities(projectId, 'location').then(named('location')),

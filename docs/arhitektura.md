@@ -1,5 +1,5 @@
 # Архитектура: Lorebook
-Обновлено: 10.12.2026. Последняя проверка: 10.12.2026, коммит d66a732 (экономная,
+Обновлено 12.12.2026. Последняя проверка: 10.12.2026, коммит d66a732 (экономная,
 `docs/arhitektura-proverka-10122026.md`). Общие правила поведения - в `CLAUDE.md`, здесь не повторяются.
 
 ## Что делает проект
@@ -11,15 +11,15 @@
 
 | Модуль | Где | Что делает | Вход (контракт) | Данные, которыми владеет |
 |---|---|---|---|---|
-| Веб | `api/`, `main.py` | разбор запроса, ответ, коды ошибок | REST `/api` | Project, Illustration, ReviewRun |
+| Веб | `api/`, `main.py`, `image_output.py` | разбор запроса, ответ, коды ошибок | REST `/api` | Project, Illustration, ReviewRun |
 | Вход в аккаунт | `auth.py`, `mail.py` | регистрация, сброс пароля, доступ | проверка на каждом запросе | User, PasswordReset |
 | Импорт | `importing/` | файл → главы, без ИИ | `chapters`, `extract`, `private` | - |
 | Версии книги | `services/versions.py` | коммиты и откат всей книги | функции модуля | ChapterRevision, BookVersion, VersionChapter |
-| Анализ | `analysis/` | поиск персонажей и мест | `runner`, `entities`, `card` | Entity, EntityFact, ChapterExtraction, AnalysisRun |
+| Анализ | `analysis/` | поиск персонажей и мест | `runner`, `entities`, `card`, `card_rules` | Entity, EntityFact, ChapterExtraction, AnalysisRun |
 | Сцены | `scenes/` | сцены, эпизоды, видеопромпты, архив | `service`, `export` | Scene, Episode, SceneSplit |
 | Проверки | `review/` | проверки текста, бета-читатель | `service`, `beta` | BetaReview |
 | Чат | `rag/` | индекс, поиск, ответы с цитатами | `index`, `chat`, `jobs` | Chunk, ChatThread, ChatMessage |
-| Картинки | `images/`, `illustrations.py` | стиль, промпты, генерация | `generate`, `prompts`, `styles` | Image (план, сейчас пишет веб) |
+| Картинки | `images/`, `illustrations.py` | стиль, промпты, генерация | `generate`, `prompts`, `styles`, `store` | Image и файлы картинок |
 | Модели ИИ | `llm/` | создание моделей, вызовы, расход | `registry`, `calls.TextModel` | UsageEvent |
 | Основа | `models.py`, `db.py`, `config.py`, `crypto.py` | таблицы, сессии, настройки, ключи | - | Connection, AppSetting (пишут `api/connections`, `llm/provision`) |
 | Фронт | `frontend/src/` | интерфейс | `api.ts` - единственный клиент сервера, `i18n.tsx` - все строки | - |
@@ -27,7 +27,8 @@
 ## Кто от кого может зависеть
 `main → api → предметные модули → llm → models → db`. Только в эту сторону.
 - Предметные модули не импортируют `api/` и не знают про FastAPI-маршруты.
-- Файлы `api/` не импортируют друг друга (план: сейчас нарушено).
+- Файлы `api/` не импортируют друг друга. Границу проверяет `tests/test_architecture.py`.
+- Анализ переносит картинки при объединении карточек через `images/store.move_to_card`. Общий формат HTTP-ответов галереи и сцен хранится в `image_output.py`.
 - Из чужого модуля брать только имена без подчёркивания (план: сейчас нарушено).
 
 ## Запрещено
@@ -39,7 +40,6 @@
 
 ## Известные отступления
 Найдены 10.12.2026, чинить позже (номера - из отчёта проверки).
-1. `Image` и файлы картинок пишут три файла `api/`; `_store`, `_sniff`, `_out` лежат в `api/images.py`. План: `images/store.py`.
 2. `scenes/service.py` - 1460 строк, несколько разных дел. План: разделить переносом, по куску.
 3. Чужие «приватные» функции в `scenes/export`, `illustrations`, `rag/chat`, `analysis/deep`. Петля пакетов `analysis ↔ scenes` (план: `norm` и `_mentions` в `names.py`).
 4. Большие `Entities.tsx`, `Scenes.tsx`, `ReferenceChat.tsx`.

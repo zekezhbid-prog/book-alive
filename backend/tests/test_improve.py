@@ -6,7 +6,7 @@ from app.analysis import card as card_rebuild
 from app.analysis import card_rules, deep, runner
 from app.analysis import entities as analysis
 from app.api import analysis as analysis_api
-from app.models import AnalysisRun, Entity
+from app.models import AnalysisRun, Entity, Project, Scene
 from tests.test_analysis import (  # noqa: F401 - fixtures
     FakeModel,
     cast,
@@ -15,6 +15,7 @@ from tests.test_analysis import (  # noqa: F401 - fixtures
     run,
     session,
 )
+from tests.test_images import upload
 
 
 class Improver(FakeModel):
@@ -123,6 +124,7 @@ def card(session, project, name, chapters, uncertain=False, facts=0):
                 chapter_id=chapter.id if number < len(project.chapters) else f"x{number}",
                 chapter_hash="",
                 category=analysis.FACT_MENTION,
+                text="",
             )
         )
     for number in range(facts):
@@ -140,13 +142,13 @@ def card(session, project, name, chapters, uncertain=False, facts=0):
 def test_merge_keeps_the_named_card_then_the_more_frequent(session, project):
     named = card(session, project, "Ростан", 1)
     word = card(session, project, "старик", 2, uncertain=True)
-    assert card_rules.merge_main(word, named) == (named, word)
+    assert card_rules.merge_main([word, named]) is named
     often = card(session, project, "Узей", 2)
-    assert card_rules.merge_main(named, often) == (often, named)
+    assert card_rules.merge_main([named, often]) is often
     rich = card(session, project, "Лана", 1, facts=3)
-    assert card_rules.merge_main(named, rich) == (rich, named)
+    assert card_rules.merge_main([named, rich]) is rich
     twin = card(session, project, "Зміцер", 1)
-    assert card_rules.merge_main(named, twin) == (named, twin)  # a tie: the first one stays
+    assert card_rules.merge_main([named, twin]) is named  # a tie: the first one stays
 
 
 def test_improve_api_merges_by_the_rules_and_starts_the_run(client, session, project, monkeypatch):
@@ -197,6 +199,72 @@ def test_merge_with_a_card_of_another_kind_is_refused(client, session, project, 
     monkeypatch.setattr(analysis_api, "TextModel", lambda *a: None)
     response = client.post(f"/api/entities/{rostan.id}/improve", json={"merge_with": mill.id})
     assert response.status_code == 422
+
+
+def test_merge_group_uses_original_rank_and_keeps_all_notes(client, session, project):
+    """Факты первых двух вместе не должны перевесить изначально более полную карточку."""
+    first = card(session, project, "Первая", 1, facts=2)
+    second = card(session, project, "Вторая", 1, facts=2)
+    best = card(session, project, "Третья", 1, facts=3)
+    first.author_notes = ["высокая", "седая"]
+    second.author_notes = ["седая", "добрая"]
+    best.author_notes = ["быстрая"]
+    session.add_all([first, second, best])
+    session.commit()
+    ids = first.id, second.id, best.id
+    scene = Scene(
+        project_id=project.id,
+        chapter_id=project.chapters[0].id,
+        chapter_hash=project.chapters[0].content_hash,
+        paragraph_from=0,
+        paragraph_to=0,
+        origin="manual",
+        entity_ids=list(ids),
+        subscenes=[{"entity_ids": [first.id, second.id]}],
+    )
+    session.add(scene)
+    session.commit()
+    pictures = [upload(client, project, card_id)[0]["id"] for card_id in ids]
+    response = client.post(
+        f"/api/entities/{first.id}/improve",
+        json={"merge_with": [second.id, best.id], "merge_only": True},
+    )
+    assert response.json() == {"run": None, "entity_id": ids[2]}
+    session.expire_all()
+    assert all(session.get(Entity, key) is None for key in ids[:2])
+    assert best.author_notes == ["быстрая", "высокая", "седая", "добрая"]
+    assert set(best.pinned_names) == {"Первая", "Вторая"}
+    assert scene.entity_ids == [best.id]
+    assert scene.subscenes == [{"entity_ids": [best.id]}]
+    assert {image.id for image in best.images} == set(pictures)
+    assert [image.id for image in best.images if image.is_main] == [pictures[-1]]
+    assert len(best.facts) == 8  # Семь фактов и одно упоминание в главе.
+
+
+def test_merge_rejects_whole_selection(client, session, project):
+    """Ошибочный выбор не приводит к частичному объединению."""
+    first = card(session, project, "Первая", 1)
+    other = card(session, project, "Вторая", 1)
+    book = Project(title="Другой проект", mode="writer")
+    session.add(book)
+    session.flush()
+    foreign = Entity(project_id=book.id, name="Третья", kind="character")
+    session.add_all([first, other, foreign])
+    session.commit()
+    for ids in (
+        [],
+        [first.id],
+        [other.id, other.id],
+        [other.id, "missing"],
+        [other.id, foreign.id],
+    ):
+        response = client.post(
+            f"/api/entities/{first.id}/improve", json={"merge_with": ids, "merge_only": True}
+        )
+        assert response.status_code == 422 and response.json()["detail"] == "bad_merge"
+    session.refresh(first)
+    session.refresh(other)
+    assert not first.aliases and not other.aliases
 
 
 def test_notes_can_be_edited(client, session, project):

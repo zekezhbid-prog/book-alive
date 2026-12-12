@@ -786,6 +786,9 @@ def test_redo_of_an_uploaded_picture_and_its_rules(client, project, monkeypatch)
 
     out = client.post(redo, json={"prompt": "A woman in a red scarf."}).json()
     assert drawn[-1][1] == [] and out["origin"] == "generated"
+    # Подсказка в читалке должна получить новую версию обложки.
+    cards = client.get(f"/api/projects/{project.id}/entities?kind=character").json()
+    assert cards[0]["cover"] == out["url"] != picture["url"]
     client.post(redo, json={"remark": "brighter"})
     assert len(drawn[-1][1]) == 1  # the picture itself, as drawn a moment ago
 

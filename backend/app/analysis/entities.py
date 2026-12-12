@@ -21,6 +21,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.analysis import prompts
+from app.images import store
 from app.llm import parallel
 from app.llm.calls import BadModelOutput, TextModel, estimate_tokens
 from app.models import (
@@ -952,9 +953,7 @@ def absorb(session: Session, main: Entity, other: Entity) -> list[str]:
     main.uncertain = main.uncertain and other.uncertain
     for item in list(other.facts):
         item.entity = main
-    for image in list(other.images):
-        image.entity = main
-        image.is_main = False  # the card that stays keeps its own main picture
+    store.move_to_card(other, main)
     # Scenes that named the card that goes name the one that stays (owner's notes 30.11, 125).
     replace_card(session, main.project_id, other.id, main.id)
     session.flush()

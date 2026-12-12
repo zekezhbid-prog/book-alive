@@ -7,10 +7,9 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
 from app import illustrations as service
-from app.api.images import EXTENSIONS, _store
 from app.config import settings
 from app.db import SessionDep
-from app.images import angles
+from app.images import angles, store
 from app.images.generate import SIZES, ImageGenerationFailed, ImageModel, ImageModelNotConfigured
 from app.images.styles import style_key, style_prompt
 from app.llm.calls import BadModelOutput, ModelNotConfigured, TextModel
@@ -368,25 +367,21 @@ def draw(illustration_id: str, session: SessionDep, body: DrawIn | None = None) 
         result = model.generate(prompt, paths, size)
     except ImageGenerationFailed as exc:
         raise HTTPException(502, f"provider_error: {exc}") from exc
-    mime = result.mime if result.mime in EXTENSIONS else "image/png"
-    image_id, relative = _store(project, result.data, mime)
     item = session.get(Illustration, illustration_id)
-    session.add(
-        Image(
-            id=image_id,
-            project_id=project.id,
-            illustration_id=item.id,
-            origin="generated",
-            style_key=key,
-            prompt=prompt,
-            reference_ids=[r.id for r in references],
-            path=relative,
-            mime=mime,
-        )
+    image = store.add(
+        session,
+        project,
+        result.data,
+        result.mime,
+        illustration_id=item.id,
+        origin="generated",
+        style_key=key,
+        prompt=prompt,
+        reference_ids=[r.id for r in references],
     )
     _say(
         session,
         item,
-        {"role": "assistant", "image_id": image_id, "reference_ids": [r.id for r in references]},
+        {"role": "assistant", "image_id": image.id, "reference_ids": [r.id for r in references]},
     )
     return _full(session, item)

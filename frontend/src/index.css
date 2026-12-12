@@ -177,11 +177,19 @@ ul { margin: 6px 0 0; padding-left: 18px; }
 .tab { display: flex; align-items: center; padding: 0 14px; color: var(--muted); font-family: var(--book); font-weight: 600; border-bottom: 2px solid transparent; white-space: nowrap; transition: color 0.15s; }
 .tab:hover { color: var(--text); }
 .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+/* Подсказка к имени в режиме чтения. */
+.name-preview {
+  position: fixed; z-index: 45; pointer-events: none; width: min(300px, calc(100vw - 24px));
+  padding: 12px; background: var(--panel-2); color: var(--text); border: 1px solid var(--accent-line);
+  border-radius: var(--radius); box-shadow: var(--drop); overflow-wrap: anywhere;
+}
+.name-preview img { width: 60px; height: 76px; object-fit: cover; border-radius: var(--radius-sm); }
+.name-preview b { display: block; color: var(--accent); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.name-preview .small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .name { border-bottom: 1px dotted var(--faint); }
 .name:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .entity-link span:first-child { flex: 1; }
 .entity-name { font: 800 34px/1.15 var(--serif); letter-spacing: -0.5px; }
-.merge-select { width: auto; max-width: 240px; font-size: 14px; padding: 7px 10px; }
 .chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 4px 2px 12px; color: var(--text); font-size: 15px; background: rgba(255, 255, 255, 0.03); }
 .chip button { border: 0; background: transparent; color: var(--faint); cursor: pointer; border-radius: 50%; width: 24px; height: 24px; }
 .chip button:hover { color: var(--accent); background: var(--panel-2); }
@@ -803,7 +811,22 @@ button.tab { background: transparent; border: 0; border-bottom: 2px solid transp
 .mic.recording { color: var(--err); animation: mic-pulse 1.2s ease-in-out infinite; }
 @keyframes mic-pulse { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .mic.recording { animation: none; } }
-.improve-dialog { width: min(620px, 94vw); }
+.improve-dialog { width: min(620px, 94vw); overflow-wrap: anywhere; }
+.improve-actions { justify-content: flex-end; }
+.merge-picker .model-select-field { display: block; min-height: 44px; }
+.merge-picker .model-select-list {
+  max-height: min(220px, 32dvh);
+  overscroll-behavior: contain;
+  background: var(--surface-stone-deep, var(--panel-2));
+}
+.merge-picker .model-select-list label { min-height: 44px; padding: 6px 10px; cursor: pointer; border-radius: var(--radius-sm); }
+.merge-picker .model-select-list label:is(:hover, :focus-within) { background: var(--accent-soft); }
+.merge-picker .model-select > .row > label { flex: none; }
+.merge-picker > .small { display: block; margin-top: 6px; }
+@media (max-width: 600px) {
+  .merge-picker .model-select-list { position: static; margin-top: 4px; }
+  .improve-actions .btn { padding-inline: 10px; }
+}
 .improve-wishes { align-items: flex-start; }
 .chat-form .mic { align-self: center; }
 

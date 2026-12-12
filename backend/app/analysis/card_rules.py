@@ -1,9 +1,9 @@
-"""Which card is a main one, and which of two cards stays when the author merges them."""
+"""Which card is a main one, and which card stays when the author merges them."""
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
-from app.analysis import deep
+from app.analysis import deep, entities
 from app.config import settings
 from app.models import Entity
 
@@ -33,11 +33,31 @@ def is_main(session: Session, entity_id: str) -> bool:
     return entity.id in {e.id for e in ranked[: settings.deep_main_limit]}
 
 
-def merge_main(a: Entity, b: Entity) -> tuple[Entity, Entity]:
-    """(the card that stays, the card folded into it). A card with a proper name wins over
-    one without; otherwise the one seen in more chapters, then the one with more facts.
-    On a full tie the card the author started from stays."""
+def merge_candidates(session: Session, entity: Entity, ids: list[str]) -> list[Entity] | None:
+    """Проверяет всю группу до записи. Первой идёт карточка, из которой открыт диалог."""
+    if not ids:
+        return [entity]
+    if entity.id in ids or len(ids) != len(set(ids)):
+        return None
+    others = session.scalars(
+        select(Entity)
+        .where(
+            Entity.id.in_(ids),
+            Entity.project_id == entity.project_id,
+            Entity.kind == entity.kind,
+        )
+        .options(selectinload(Entity.facts), selectinload(Entity.images))
+    )
+    by_id = {card.id: card for card in others}
+    if len(by_id) != len(ids):
+        return None
+    return [entity, *(by_id[key] for key in ids)]
 
+
+def merge_main(cards: list[Entity]) -> Entity:
+    """Выбираем главную до переноса фактов. При равенстве остаётся первая карточка."""
+
+    # Сначала именованные, затем по числу глав и непустых фактов.
     def weight(e: Entity) -> tuple[bool, int, int]:
         return (
             not e.uncertain,
@@ -45,4 +65,16 @@ def merge_main(a: Entity, b: Entity) -> tuple[Entity, Entity]:
             sum(1 for f in e.facts if (f.text or "").strip()),
         )
 
-    return (b, a) if weight(b) > weight(a) else (a, b)
+    return max(cards, key=weight)
+
+
+def merge_cards(session: Session, cards: list[Entity]) -> Entity:
+    """Объединяет проверенную группу и сохраняет авторские заметки без повторов."""
+    main = merge_main(cards)
+    notes = list(main.author_notes or [])
+    for other in cards:
+        if other is not main:
+            notes.extend(other.author_notes or [])
+            entities.merge_by_hand(session, main, other)
+    main.author_notes = list(dict.fromkeys(notes))
+    return main

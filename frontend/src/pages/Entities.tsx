@@ -9,7 +9,6 @@ import {
   type EntityKind,
   type Estimate,
   type Fact,
-  type ImproveRequest,
   type Project,
   type Run,
 } from '../api'
@@ -17,7 +16,7 @@ import { AddCardDialog } from '../components/AddCardDialog'
 import CardGrid, { type Tile } from '../components/CardGrid'
 import FoldHead from '../components/FoldHead'
 import Gallery from '../components/Gallery'
-import { MicButton } from '../components/MicButton'
+import { ImproveDialog } from '../components/ImproveDialog'
 import ProjectHeader from '../components/ProjectHeader'
 import ProjectNav from '../components/ProjectNav'
 import AiNotice, { useTextModelReady } from '../components/AiNotice'
@@ -373,6 +372,7 @@ export default function Entities({ kind }: { kind: EntityKind }) {
       </div>
       {rebuilding && entity && (
         <ImproveDialog
+          key={entity.id}
           entity={entity}
           others={list?.filter((e) => e.id !== entity.id) ?? []}
           onClose={() => setRebuilding(false)}
@@ -922,97 +922,6 @@ function runText(run: Run, t: Translate): string {
     })
   }
   return t('run.progress', { done: run.done, total: run.total })
-}
-
-/** One way to make a card better: the author's wishes (typed or spoken), a merge, and the
- *  book read again for what the card lacks. "From scratch" is there for the worst case. */
-function ImproveDialog({
-  entity,
-  others,
-  onClose,
-  onStart,
-}: {
-  entity: Entity
-  others: EntityBrief[]
-  onClose: () => void
-  onStart: (body: ImproveRequest) => void
-}) {
-  const { t } = useI18n()
-  const [wishes, setWishes] = useState('')
-  const [mergeWith, setMergeWith] = useState('')
-  const [scratch, setScratch] = useState(false)
-  const [voiceError, setVoiceError] = useState('')
-  const body = (mergeOnly: boolean): ImproveRequest => ({
-    wishes: mergeOnly ? '' : wishes,
-    merge_with: mergeWith || null,
-    scratch,
-    merge_only: mergeOnly,
-  })
-  return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog stack improve-dialog">
-        <h2>{t('improve.title', { name: entity.name })}</h2>
-        <p className="muted">{t('improve.hint')}</p>
-        <label className="stack">
-          <b>{t('improve.wishes')}</b>
-          <div className="row improve-wishes">
-            <textarea
-              className="input grow"
-              rows={4}
-              maxLength={4000}
-              value={wishes}
-              placeholder={t('improve.wishes.placeholder')}
-              onChange={(e) => setWishes(e.target.value)}
-            />
-            <MicButton
-              onText={(text) => {
-                setVoiceError('')
-                setWishes((now) => (now.trim() ? `${now.trim()} ${text}` : text))
-              }}
-              onError={setVoiceError}
-            />
-          </div>
-          <span className="faint small">{t('improve.wishes.hint')}</span>
-          {voiceError && <span className="error small">{voiceError}</span>}
-        </label>
-        {others.length > 0 && (
-          <label className="stack">
-            <b>{t('improve.merge')}</b>
-            <select className="input" value={mergeWith} onChange={(e) => setMergeWith(e.target.value)}>
-              <option value="">{t('improve.merge.none')}</option>
-              {others.map((other) => (
-                <option key={other.id} value={other.id}>
-                  {other.name}
-                </option>
-              ))}
-            </select>
-            <span className="faint small">{t('improve.merge.hint')}</span>
-          </label>
-        )}
-        <label className="row">
-          <input type="checkbox" checked={scratch} onChange={(e) => setScratch(e.target.checked)} />
-          <span className="grow">
-            {t('improve.scratch')}
-            <span className="faint small"> — {t('improve.scratch.hint')}</span>
-          </span>
-        </label>
-        <div className="row">
-          <span className="spacer" />
-          <button className="btn" onClick={onClose}>
-            {t('app.cancel')}
-          </button>
-          {mergeWith && (
-            <button className="btn" onClick={() => onStart(body(true))}>
-              {t('improve.merge_only')}
-            </button>
-          )}
-          <button className="btn primary" onClick={() => onStart(body(false))}>
-            {t('improve.start')}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
 }
 
 /** The author's notes on a card: shown as a list, edited as lines of one text. */

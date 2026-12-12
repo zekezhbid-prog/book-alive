@@ -6,11 +6,10 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
-from app.api.images import EXTENSIONS, MAX_IMAGE_BYTES, ImageOut, _sniff, _store
-from app.api.images import _out as image_out
 from app.config import settings
 from app.db import SessionDep
-from app.images import angles
+from app.image_output import ImageOut, image_out
+from app.images import angles, store
 from app.images.generate import SIZES, ImageGenerationFailed, ImageModel, ImageModelNotConfigured
 from app.images.prompts import refine_image_prompt
 from app.images.styles import style_key, style_prompt
@@ -885,22 +884,18 @@ def generate_frame(
         result = model.generate(prompt, [settings.files_dir / p.path for p in pictures], size)
     except ImageGenerationFailed as exc:
         raise HTTPException(502, f"provider_error: {exc}") from exc
-    mime = result.mime if result.mime in EXTENSIONS else "image/png"
-    image_id, relative = _store(project, result.data, mime)
-    session.add(
-        Image(
-            id=image_id,
-            project_id=project.id,
-            scene_id=scene.id,
-            origin="generated",
-            style_key=style_key(project),
-            prompt=prompt,
-            # Kept so that a changed prompt redraws the frame from the same pictures.
-            reference_ids=[p.id for p in pictures],
-            filename="",
-            path=relative,
-            mime=mime,
-        )
+    store.add(
+        session,
+        project,
+        result.data,
+        result.mime,
+        scene_id=scene.id,
+        origin="generated",
+        style_key=style_key(project),
+        prompt=prompt,
+        # Kept so that a changed prompt redraws the frame from the same pictures.
+        reference_ids=[p.id for p in pictures],
+        filename="",
     )
     session.commit()
     return _full(session, scene, chapter, project)
@@ -935,24 +930,21 @@ def upload_frame(scene_id: str, file: UploadFile, session: SessionDep) -> SceneO
     """The user's own first frame; it needs no prompt and, like a drawn one, the newest
     frame goes into the archive."""
     scene, chapter, project = _scene(session, scene_id)
-    data = file.file.read(MAX_IMAGE_BYTES + 1)
-    if len(data) > MAX_IMAGE_BYTES:
+    data = file.file.read(store.MAX_IMAGE_BYTES + 1)
+    if len(data) > store.MAX_IMAGE_BYTES:
         raise HTTPException(413, "file_too_large")
-    mime = _sniff(data)
+    mime = store.sniff(data)
     if mime is None:
         raise HTTPException(422, "not_an_image")
-    image_id, relative = _store(project, data, mime)
-    session.add(
-        Image(
-            id=image_id,
-            project_id=project.id,
-            scene_id=scene.id,
-            origin="upload",
-            style_key=style_key(project),
-            filename=PurePath(file.filename or "frame").name[:300],
-            path=relative,
-            mime=mime,
-        )
+    store.add(
+        session,
+        project,
+        data,
+        mime,
+        scene_id=scene.id,
+        origin="upload",
+        style_key=style_key(project),
+        filename=PurePath(file.filename or "frame").name[:300],
     )
     session.commit()
     return _full(session, scene, chapter, project)

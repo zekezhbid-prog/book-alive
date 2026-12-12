@@ -90,7 +90,7 @@
 - Оценка перед дорогими операциями. Деньги считаем только там, где роутер отдаёт цену.
 
 ## Проект и репозиторий
-- Название: Lorebook (до 31.10.2026 — Book Alive; имена БД bookalive в Docker оставлены). Код в `C:\Users\User\Claude Code\projects\freelance\orders\demo_book-alive` (до 22.10.2026 — `projects\book-alive`), туда же диалог с GPT и MVP.
+- Название: Lorebook (до 31.10.2026 — Book Alive; имена БД bookalive в Docker оставлены). Код в `C:\Users\User\Claude Code\projects\work-projects\lorebook` (до 22.10.2026 — `projects\book-alive`), туда же диалог с GPT и MVP.
 - Репозиторий на GitHub сначала приватный; открытие отдельным шагом с подтверждением. README на английском.
 - Тестовую книгу пришлёте вы. Если она под авторским правом, в репозиторий не попадает, для примера берётся свободная.
 

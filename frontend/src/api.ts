@@ -276,7 +276,7 @@ export type RebuildPart = 'facts' | 'summary' | 'appearance'
 
 export interface ImproveRequest {
   wishes: string
-  merge_with: string | null
+  merge_with: string[]
   /** Read the chapters anew and replace the facts instead of adding. */
   scratch: boolean
   /** Only the merge, no model. */

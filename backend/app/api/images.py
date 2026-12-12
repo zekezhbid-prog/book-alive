@@ -2,7 +2,6 @@ import io
 import json
 import zipfile
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import PurePath
 from typing import Annotated, Literal
 from urllib.parse import quote
@@ -15,7 +14,8 @@ from sqlalchemy import select
 from app.analysis.entities import merge_by_hand, norm
 from app.config import settings
 from app.db import SessionDep
-from app.images import angles
+from app.image_output import ImageOut, file_url, image_out
+from app.images import angles, store
 from app.images.generate import (
     SIZES,
     ImageGenerationFailed,
@@ -45,13 +45,9 @@ from app.models import (
     Entity,
     Image,
     Project,
-    new_id,
 )
 
 router = APIRouter(prefix="/api", tags=["images"])
-
-MAX_IMAGE_BYTES = 25 * 1024 * 1024
-EXTENSIONS = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 
 
 class StyleOut(BaseModel):
@@ -66,35 +62,6 @@ STYLE_SAMPLES = 2
 class StyleBody(BaseModel):
     style_id: str
     style_text: str = Field(default="", max_length=1000)
-
-
-class ImageOut(BaseModel):
-    id: str
-    entity_id: str | None
-    origin: str
-    style_key: str
-    # Offered as a reference only while it matches the project's current style.
-    current_style: bool
-    is_main: bool
-    angle: str
-    variant: str = ""
-    look_label: str
-    chapter_from_id: str
-    chapter_to_id: str
-    prompt: str
-    # What a generated picture was drawn from (ids of pictures, some may be deleted since).
-    reference_ids: list[str] = Field(default_factory=list)
-    url: str
-    created_at: datetime
-
-
-class ImagePatch(BaseModel):
-    is_main: bool | None = None
-    angle: str | None = None
-    variant: str | None = Field(default=None, max_length=40)
-    look_label: str | None = Field(default=None, max_length=200)
-    chapter_from_id: str | None = None
-    chapter_to_id: str | None = None
 
 
 class LookRequest(BaseModel):
@@ -171,44 +138,6 @@ def _image(session: SessionDep, image_id: str) -> Image:
     return image
 
 
-def _file_url(image: Image) -> str:
-    # A picture drawn again keeps its id but gets a new file: the name in the link makes the
-    # browser fetch it instead of showing the old one from its cache.
-    stem = PurePath(image.path).stem
-    suffix = "" if stem == image.id else f"?v={stem[:12]}"
-    return f"/api/images/{image.id}/file{suffix}"
-
-
-def _out(image: Image, project: Project) -> ImageOut:
-    return ImageOut(
-        id=image.id,
-        entity_id=image.entity_id,
-        origin=image.origin,
-        style_key=image.style_key,
-        current_style=image.style_key == style_key(project),
-        is_main=image.is_main,
-        angle=image.angle,
-        variant=image.variant or "",
-        look_label=image.look_label,
-        chapter_from_id=image.chapter_from_id,
-        chapter_to_id=image.chapter_to_id,
-        prompt=image.prompt,
-        reference_ids=list(image.reference_ids or []),
-        url=_file_url(image),
-        created_at=image.created_at,
-    )
-
-
-def _store(project: Project, data: bytes, mime: str) -> tuple[str, str]:
-    """Write the bytes under the project's folder. Returns (image id, relative path)."""
-    image_id = new_id()
-    relative = PurePath(project.id, "images", image_id + EXTENSIONS[mime]).as_posix()
-    target = settings.files_dir / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(data)
-    return image_id, relative
-
-
 def _has_main(entity: Entity, key: str) -> bool:
     return bool(angles.mains(entity.images, key))
 
@@ -253,12 +182,7 @@ def set_style(project_id: str, body: StyleBody, session: SessionDep) -> StyleBod
     project.style_id = body.style_id
     project.style_text = body.style_text.strip() if body.style_id == CUSTOM else ""
     if first_choice:
-        # Pictures uploaded before any style existed are the user's own references:
-        # they belong to the first style chosen instead of turning into "other style".
-        for image in session.scalars(
-            select(Image).where(Image.project_id == project.id, Image.style_key == "")
-        ):
-            image.style_key = style_key(project)
+        store.assign_first_style(session, project)
     session.commit()
     return StyleBody(style_id=project.style_id, style_text=project.style_text)
 
@@ -275,7 +199,7 @@ def list_images(project_id: str, session: SessionDep, entity_id: str = "") -> li
         query = query.where(Image.entity_id == entity_id)
     else:
         query = query.where(Image.entity_id.is_(None), Image.scene_id.is_(None))
-    return [_out(image, project) for image in session.scalars(query)]
+    return [image_out(image, project) for image in session.scalars(query)]
 
 
 @router.post("/projects/{project_id}/images")
@@ -292,29 +216,27 @@ def upload_images(
     key = style_key(project)
     created = []
     for file in files:
-        data = file.file.read(MAX_IMAGE_BYTES + 1)
-        if len(data) > MAX_IMAGE_BYTES:
+        data = file.file.read(store.MAX_IMAGE_BYTES + 1)
+        if len(data) > store.MAX_IMAGE_BYTES:
             raise HTTPException(413, "file_too_large")
-        mime = _sniff(data)
+        mime = store.sniff(data)
         if mime is None:
             raise HTTPException(422, "not_an_image")
-        image_id, relative = _store(project, data, mime)
-        image = Image(
-            id=image_id,
-            project_id=project.id,
+        image = store.add(
+            session,
+            project,
+            data,
+            mime,
             entity_id=entity.id if entity else None,
             origin="upload",
             # An upload is taken to be in the style the project has now.
             style_key=key,
             is_main=entity is not None and not _has_main(entity, key) and not created,
             filename=PurePath(file.filename or "image").name[:300],
-            path=relative,
-            mime=mime,
         )
-        session.add(image)
         created.append(image)
     session.commit()
-    return [_out(image, project) for image in created]
+    return [image_out(image, project) for image in created]
 
 
 @router.post("/projects/{project_id}/style-check")
@@ -325,10 +247,10 @@ def style_check(project_id: str, session: SessionDep, file: UploadFile) -> Style
     style = style_prompt(project)
     if not style:
         return StyleVerdict(matches=True)
-    data = file.file.read(MAX_IMAGE_BYTES + 1)
-    if len(data) > MAX_IMAGE_BYTES:
+    data = file.file.read(store.MAX_IMAGE_BYTES + 1)
+    if len(data) > store.MAX_IMAGE_BYTES:
         raise HTTPException(413, "file_too_large")
-    mime = _sniff(data)
+    mime = store.sniff(data)
     if mime is None:
         raise HTTPException(422, "not_an_image")
     try:
@@ -355,10 +277,10 @@ def sort_references(entity_id: str, session: SessionDep, files: list[UploadFile]
         raise HTTPException(422, "too_many_references")
     pictures = []
     for file in files:
-        data = file.file.read(MAX_IMAGE_BYTES + 1)
-        if len(data) > MAX_IMAGE_BYTES:
+        data = file.file.read(store.MAX_IMAGE_BYTES + 1)
+        if len(data) > store.MAX_IMAGE_BYTES:
             raise HTTPException(413, "file_too_large")
-        mime = _sniff(data)
+        mime = store.sniff(data)
         if mime is None:
             raise HTTPException(422, "not_an_image")
         pictures.append((data, mime))
@@ -375,17 +297,6 @@ def sort_references(entity_id: str, session: SessionDep, files: list[UploadFile]
     return decide(verdict, len(pictures), taken)
 
 
-def _sniff(data: bytes) -> str | None:
-    """The type by content, not by the name the browser sent."""
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
-
-
 @router.get("/images/{image_id}/file")
 def image_file(image_id: str, session: SessionDep) -> FileResponse:
     image = _image(session, image_id)
@@ -397,38 +308,22 @@ def image_file(image_id: str, session: SessionDep) -> FileResponse:
 
 
 @router.patch("/images/{image_id}")
-def update_image(image_id: str, patch: ImagePatch, session: SessionDep) -> ImageOut:
+def update_image(image_id: str, patch: store.ImagePatch, session: SessionDep) -> ImageOut:
     image = _image(session, image_id)
     project = _project(session, image.project_id)
-    if patch.is_main is not None:
-        # A card may have any number of main pictures: each one shows another view.
-        image.is_main = patch.is_main and image.entity_id is not None
     if patch.angle is not None:
         entity = session.get(Entity, image.entity_id) if image.entity_id else None
         if patch.angle not in ("", *angles.ANGLES, *_view_keys(entity)):
             raise HTTPException(422, "bad_angle")
-        image.angle = patch.angle
-    if patch.variant is not None:
-        image.variant = patch.variant
-    if patch.look_label is not None:
-        image.look_label = patch.look_label.strip()
-    if patch.chapter_from_id is not None:
-        image.chapter_from_id = patch.chapter_from_id
-    if patch.chapter_to_id is not None:
-        image.chapter_to_id = patch.chapter_to_id
+    store.update(image, patch)
     session.commit()
-    return _out(image, project)
+    return image_out(image, project)
 
 
 @router.delete("/images/{image_id}", status_code=204)
 def delete_image(image_id: str, session: SessionDep) -> None:
     """Only ever on the user's request: nothing in the app removes pictures by itself."""
-    image = _image(session, image_id)
-    path = (settings.files_dir / image.path).resolve()
-    session.delete(image)
-    session.commit()
-    if path.is_relative_to(settings.files_dir.resolve()):
-        path.unlink(missing_ok=True)
+    store.delete(session, _image(session, image_id))
 
 
 # ---------- generation ----------
@@ -598,7 +493,7 @@ def drawing_references(entity_id: str, body: LookRequest, session: SessionDep) -
     them can be removed (owner's notes 28.11, item 58). Nothing is drawn."""
     entity = _entity(session, entity_id)
     drawing = _drawing(session, entity, body)
-    return [_out(image, drawing.project) for image in drawing.references]
+    return [image_out(image, drawing.project) for image in drawing.references]
 
 
 @router.post("/entities/{entity_id}/images/generate")
@@ -620,13 +515,13 @@ def generate_image(entity_id: str, body: GenerateRequest, session: SessionDep) -
         result = model.generate(prompt, references, body.size)
     except ImageGenerationFailed as exc:
         raise HTTPException(502, f"provider_error: {exc}") from exc
-    mime = result.mime if result.mime in EXTENSIONS else "image/png"
-    image_id, relative = _store(project, result.data, mime)
     key = style_key(project)
     is_look = drawing.chapters is not None
-    image = Image(
-        id=image_id,
-        project_id=project.id,
+    image = store.add(
+        session,
+        project,
+        result.data,
+        result.mime,
         entity_id=entity.id,
         origin="generated",
         style_key=key,
@@ -639,12 +534,9 @@ def generate_image(entity_id: str, body: GenerateRequest, session: SessionDep) -
         prompt=prompt,
         reference_ids=[reference.id for reference in drawing.references],
         filename="",
-        path=relative,
-        mime=mime,
     )
-    session.add(image)
     session.commit()
-    return _out(image, project)
+    return image_out(image, project)
 
 
 class RedoRequest(BaseModel):
@@ -706,25 +598,8 @@ def redo_image(image_id: str, body: RedoRequest, session: SessionDep) -> ImageOu
         result = model.generate(text, references, body.size)
     except ImageGenerationFailed as exc:
         raise HTTPException(502, f"provider_error: {exc}") from exc
-    mime = result.mime if result.mime in EXTENSIONS else "image/png"
-    _, relative = _store(project, result.data, mime)
-    old_path = (settings.files_dir / image.path).resolve()
-    image.path = relative
-    image.mime = mime
-    image.origin = "generated"
-    image.style_key = style_key(project)
-    if prompt:
-        # The prompt and references of the first drawing stay after an improvement, so a later
-        # edit of the prompt still starts from them.
-        image.prompt = prompt
-        image.reference_ids = [i.id for i in kept]
-    session.commit()
-    if (
-        old_path.is_relative_to(settings.files_dir.resolve())
-        and old_path.name != PurePath(relative).name
-    ):
-        old_path.unlink(missing_ok=True)
-    return _out(image, project)
+    store.replace(session, project, image, result, prompt, [i.id for i in kept] if prompt else [])
+    return image_out(image, project)
 
 
 # ---------- outward looks ----------
@@ -784,13 +659,7 @@ def save_variants(entity_id: str, body: list[Variant], session: SessionDep) -> l
         raise HTTPException(422, "too_many_variants")
     had_looks = bool(entity.variants)
     entity.variants = [v.model_dump() for v in body]
-    kept = {v.key for v in body}
-    for image in entity.images:
-        if image.variant and image.variant not in kept:
-            image.variant = ""
-        # The first looks of a card: the base pictures drawn so far belong to the first one.
-        if not had_looks and body and image.is_main and not image.variant:
-            image.variant = body[0].key
+    store.sync_variants(entity, [v.key for v in body], had_looks)
     session.commit()
     return body
 
@@ -849,10 +718,7 @@ def save_views(entity_id: str, body: list[View], session: SessionDep) -> list[Vi
     if len(set(keys)) != len(keys) or any(key in angles.ANGLES for key in keys):
         raise HTTPException(422, "bad_view_key")
     entity.views = [v.model_dump() for v in body]
-    kept = set(keys)
-    for image in entity.images:
-        if image.angle and image.angle not in kept and image.angle not in angles.ANGLES:
-            image.angle = ""
+    store.sync_views(entity, set(keys))
     session.commit()
     return body
 
@@ -881,7 +747,7 @@ def _ref_chat(session: SessionDep, entity: Entity) -> list[RefLineOut]:
     # A picture drawn again keeps its id: the link names its current file (owner's notes
     # 05.12, item 158), so the dialogue shows the new picture, not the cached old one.
     alive = (
-        {i.id: _file_url(i) for i in session.scalars(select(Image).where(Image.id.in_(ids)))}
+        {i.id: file_url(i) for i in session.scalars(select(Image).where(Image.id.in_(ids)))}
         if ids
         else {}
     )
@@ -953,7 +819,7 @@ def export_entity(entity_id: str, session: SessionDep) -> Response:
             source = settings.files_dir / image.path
             if not source.is_file():
                 continue
-            name = f"images/{n}{EXTENSIONS.get(image.mime, '')}"
+            name = f"images/{n}{store.EXTENSIONS.get(image.mime, '')}"
             archive.writestr(name, source.read_bytes())
             pictures.append(
                 {
@@ -1074,29 +940,26 @@ def import_entity(
             info = archive.getinfo(picture["file"])
         except KeyError:
             continue
-        if info.file_size > MAX_IMAGE_BYTES:
+        if info.file_size > store.MAX_IMAGE_BYTES:
             continue
         content = archive.read(info)
-        mime = _sniff(content)
+        mime = store.sniff(content)
         if mime is None:
             continue
-        image_id, relative = _store(project, content, mime)
         angle = _text(picture, "angle")
-        session.add(
-            Image(
-                id=image_id,
-                project_id=project.id,
-                entity_id=entity.id,
-                origin="generated" if picture.get("origin") == "generated" else "upload",
-                style_key=_text(picture, "style_key")[:40],
-                is_main=bool(picture.get("is_main")),
-                angle=angle if angle in angles.ANGLES else "",
-                look_label=_text(picture, "look_label")[:200],
-                prompt=_text(picture, "prompt"),
-                filename=PurePath(info.filename).name[:300],
-                path=relative,
-                mime=mime,
-            )
+        store.add(
+            session,
+            project,
+            content,
+            mime,
+            entity_id=entity.id,
+            origin="generated" if picture.get("origin") == "generated" else "upload",
+            style_key=_text(picture, "style_key")[:40],
+            is_main=bool(picture.get("is_main")),
+            angle=angle if angle in angles.ANGLES else "",
+            look_label=_text(picture, "look_label")[:200],
+            prompt=_text(picture, "prompt"),
+            filename=PurePath(info.filename).name[:300],
         )
     session.flush()
 
