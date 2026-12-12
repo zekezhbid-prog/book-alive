@@ -97,7 +97,7 @@ def pattern_for(name: str) -> re.Pattern:
 
 def latin_patterns(name: str) -> list[re.Pattern]:
     """The name in Latin letters, as it gets into variable and file names ("ref01_<name>.png")."""
-    from app.scenes.service import slug
+    from app.scenes.archive import slug
 
     stem = _ENDING.sub("", fold(name).lower())
     if " " in stem:

@@ -16,7 +16,7 @@
 | Импорт | `importing/` | файл → главы, без ИИ | `chapters`, `extract`, `private` | - |
 | Версии книги | `services/versions.py` | коммиты и откат всей книги | функции модуля | ChapterRevision, BookVersion, VersionChapter |
 | Анализ | `analysis/` | поиск персонажей и мест | `runner`, `entities`, `card`, `card_rules` | Entity, EntityFact, ChapterExtraction, AnalysisRun |
-| Сцены | `scenes/` | сцены, эпизоды, видеопромпты, архив | `service`, `export` | Scene, Episode, SceneSplit |
+| Сцены | `scenes/` | сцены, эпизоды, видеопромпты, архив | `service`, `export`, `archive` | Scene, Episode, SceneSplit |
 | Проверки | `review/` | проверки текста, бета-читатель | `service`, `beta` | BetaReview |
 | Чат | `rag/` | индекс, поиск, ответы с цитатами | `index`, `chat`, `jobs` | Chunk, ChatThread, ChatMessage |
 | Картинки | `images/`, `illustrations.py` | стиль, промпты, генерация | `generate`, `prompts`, `styles`, `store` | Image и файлы картинок |
@@ -40,7 +40,7 @@
 
 ## Известные отступления
 Найдены 10.12.2026, чинить позже (номера - из отчёта проверки).
-2. `scenes/service.py` - 1460 строк, несколько разных дел. План: разделить переносом, по куску.
+2. `scenes/service.py` - несколько разных дел. План: разделить переносом, по куску (12.12.2026 архив вынесен в `archive.py`).
 3. Чужие «приватные» функции в `scenes/export`, `illustrations`, `rag/chat`, `analysis/deep`. Петля пакетов `analysis ↔ scenes` (план: `norm` и `_mentions` в `names.py`).
 4. Большие `Entities.tsx`, `Scenes.tsx`, `ReferenceChat.tsx`.
 5. Типы API дублируются вручную в `api.ts`.

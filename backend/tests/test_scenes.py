@@ -20,7 +20,7 @@ from app.models import (
     new_id,
     text_hash,
 )
-from app.scenes import service
+from app.scenes import archive, service
 from tests.test_images import PNG
 
 PARAGRAPHS = [
@@ -420,8 +420,8 @@ def test_bad_range_and_missing_model(client, book):
 
 
 def test_slug_transliterates_cyrillic_and_belarusian():
-    assert service.slug("Зинка ў лесе") == "zinka_u_lese"
-    assert service.slug("!!!") == "x"
+    assert archive.slug("Зинка ў лесе") == "zinka_u_lese"
+    assert archive.slug("!!!") == "x"
 
 
 def test_writer_can_describe_a_card_and_a_scene_in_words(client, book):

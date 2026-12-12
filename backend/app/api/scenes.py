@@ -15,7 +15,7 @@ from app.images.prompts import refine_image_prompt
 from app.images.styles import style_key, style_prompt
 from app.llm.calls import BadModelOutput, ModelNotConfigured, TextModel, estimate_tokens
 from app.models import Chapter, Entity, Episode, Image, Project, Scene, SceneSplit
-from app.scenes import export, service
+from app.scenes import archive, export, service
 
 router = APIRouter(prefix="/api", tags=["scenes"])
 
@@ -526,8 +526,8 @@ def download_episode(episode_id: str, session: SessionDep) -> Response:
         raise HTTPException(404, "episode_not_found")
     project = session.get(Project, episode.project_id)
     _plan_missing(session, project, episode)
-    data = service.episode_archive(session, project, episode)
-    name = f"{service.slug(episode.title)}.zip"
+    data = archive.episode_archive(session, project, episode)
+    name = f"{archive.slug(episode.title)}.zip"
     return Response(
         data,
         media_type="application/zip",
@@ -955,9 +955,9 @@ def download(scene_id: str, session: SessionDep) -> Response:
     scene, chapter, project = _scene(session, scene_id)
     if chapter is None or not scene.prompt:
         raise HTTPException(409, "no_prompt_yet")
-    name = f"{service.slug(project.title)}_{service.slug(scene.title)}.zip"
+    name = f"{archive.slug(project.title)}_{archive.slug(scene.title)}.zip"
     return Response(
-        service.archive(session, project, scene),
+        archive.archive(session, project, scene),
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )
@@ -984,7 +984,7 @@ def export_scene(scene_id: str, body: export.ExportOptions, session: SessionDep)
     # Kept for the episode's archive (owner's notes 30.11, item 105).
     scene.shot_plan = {"plan": plan.model_dump(), "options": body.model_dump()}
     session.commit()
-    name = f"{service.slug(project.title)}_{service.slug(scene.title)}_video.zip"
+    name = f"{archive.slug(project.title)}_{archive.slug(scene.title)}_video.zip"
     return Response(
         export.export_archive(session, project, scene, chapter, plan, pool, body),
         media_type="application/zip",

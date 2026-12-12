@@ -17,15 +17,14 @@ from app.config import settings
 from app.images.styles import style_prompt
 from app.llm.calls import TextModel
 from app.models import KIND_CHARACTER, KIND_ITEM, Chapter, Image, Project, Scene
+from app.scenes.archive import extension, slug
 from app.scenes.service import (
     Reference,
     _cast,
-    _extension,
     _facts_at,
     _label,
     candidates,
     scene_text,
-    slug,
 )
 
 ASPECTS = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
@@ -305,7 +304,7 @@ def _clip_tags(shots: list[Shot], pool: list[Reference], limit: int) -> list[tup
 
 def _file_name(ref: Reference) -> str:
     label = slug(ref.image.look_label) if ref.role == "look" else slug(_label(ref))
-    return f"ref{ref.number:02d}_{slug(ref.entity.name)}_{label}{_extension(ref.image)}"
+    return f"ref{ref.number:02d}_{slug(ref.entity.name)}_{label}{extension(ref.image)}"
 
 
 START_HERE = """# {title}
@@ -383,7 +382,7 @@ def export_archive(
         "music": plan.music,
         "setting": plan.setting,
         "effects": options.effects.strip(),
-        "first_frame": f"frame{_extension(frame)}" if frame else None,
+        "first_frame": f"frame{extension(frame)}" if frame else None,
         "subjects": [s.model_dump() for s in plan.subjects],
         "references": [
             {
