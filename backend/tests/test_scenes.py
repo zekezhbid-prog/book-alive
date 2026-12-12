@@ -20,7 +20,7 @@ from app.models import (
     new_id,
     text_hash,
 )
-from app.scenes import archive, service
+from app.scenes import archive, service, splitting
 from tests.test_images import PNG
 
 PARAGRAPHS = [
@@ -67,8 +67,8 @@ class FakeModel:
 
 def split(session, model, chapter):
     """Every proposal of a new split picked: the cards the old one-step split made."""
-    proposals = service.propose_scenes(session, model, chapter).proposals
-    return [service.scene_from_proposal(session, chapter, p) for p in proposals]
+    proposals = splitting.propose_scenes(session, model, chapter).proposals
+    return [splitting.scene_from_proposal(session, chapter, p) for p in proposals]
 
 
 @pytest.fixture
@@ -152,9 +152,9 @@ def test_model_boundaries_are_forced_to_tile_the_chapter(session, book):
     assert names(scenes[1]) == {"Лана", "Мельница"}
 
     # A new split only proposes: the cards made before and the ones marked by hand stay.
-    manual = service.mark_scene(session, book.mill, 3, 3, "")
+    manual = splitting.mark_scene(session, book.mill, 3, 3, "")
     assert manual.title == "Она молча протянула ему серебряный ключ."
-    service.propose_scenes(
+    splitting.propose_scenes(
         session, FakeModel([{"from": 0, "to": 4, "title": "Вся глава"}]), book.mill
     )
     kept = session.query(Scene).filter_by(chapter_id=book.mill.id).all()
@@ -174,7 +174,7 @@ def test_names_in_a_title_line_are_not_the_scene_cast(session, book):
     assert service.is_heading("Пилигримы Цирона", "Пилигримы Цирона MAIN", "")
     assert not service.is_heading("Цирон!", "Пилигримы Цирона MAIN", "")
     assert not service.is_heading("Адбыўся цуд.", "Пилигримы Цирона MAIN", "")
-    manual = service.mark_scene(session, chapter, 0, 1, "")
+    manual = splitting.mark_scene(session, chapter, 0, 1, "")
     assert {session.get(Entity, i).name for i in manual.entity_ids} == {"Ростан"}
 
 
@@ -197,7 +197,7 @@ def test_a_one_line_lead_in_is_not_a_scene_of_its_own(session, book):
     [scene] = split(session, model, chapter)
     assert (scene.paragraph_from, scene.paragraph_to) == (0, 2)
     assert scene.title == "Зорка на скрыжаванні"
-    assert "Do not make a scene of a passage that only announces" in service.SPLIT_SYSTEM
+    assert "Do not make a scene of a passage that only announces" in splitting.SPLIT_SYSTEM
 
 
 def test_short_dialogue_lines_join_one_at_a_time_not_in_a_chain(session, book):
@@ -213,7 +213,7 @@ def test_short_dialogue_lines_join_one_at_a_time_not_in_a_chain(session, book):
 
 
 def test_enrich_suggests_and_marks_only_what_is_in_the_text(session, book):
-    scene = service.mark_scene(session, book.mill, 2, 3, "Ключ")
+    scene = splitting.mark_scene(session, book.mill, 2, 3, "Ключ")
     model = FakeModel()
     answer = service.enrich_scene(session, model, book, scene, book.mill)
     assert answer.added == ["Мука пылит в луче света."]
@@ -228,7 +228,7 @@ def test_enrich_suggests_and_marks_only_what_is_in_the_text(session, book):
 
 
 def test_references_follow_the_chapter_and_the_current_style(session, book):
-    scene = service.mark_scene(session, book.mill, 2, 3, "Ключ")
+    scene = splitting.mark_scene(session, book.mill, 2, 3, "Ключ")
     refs = service.references(session, book, scene, book.mill)
     # Лана: main picture and the look for this chapter. Ростан's picture is in another style.
     assert [(r.number, r.entity.name, r.role, r.image.look_label) for r in refs] == [
@@ -238,7 +238,7 @@ def test_references_follow_the_chapter_and_the_current_style(session, book):
 
 
 def test_video_prompt_gets_the_state_as_of_the_chapter(session, book):
-    scene = service.mark_scene(session, book.mill, 0, 3, "Ключ")
+    scene = splitting.mark_scene(session, book.mill, 0, 3, "Ключ")
     model = FakeModel()
     prompt, chosen = service.video_prompt(session, model, book, scene, "камера снизу")
     # Every base view and the look for this chapter are offered; the look of the prologue is not.
@@ -262,7 +262,7 @@ def test_video_prompt_gets_the_state_as_of_the_chapter(session, book):
 def test_video_prompt_names_every_picture_that_goes_with_it(session, book):
     """Owner's notes 05.12, item 151: the model chose no picture, yet the scene's pictures
     go with the video; the prompt must refer to each of them."""
-    scene = service.mark_scene(session, book.mill, 0, 3, "Ключ")
+    scene = splitting.mark_scene(session, book.mill, 0, 3, "Ключ")
     model = FakeModel()
     model.video = {"references": [], "prompt": "A woman hands over a key."}
     prompt, chosen = service.video_prompt(session, model, book, scene, "")
@@ -277,10 +277,10 @@ def test_video_prompt_names_every_picture_that_goes_with_it(session, book):
 def test_a_breakdown_names_who_the_chapter_makes_clear(session, book):
     """Owner's notes 05.12, item 152: the scene may say only "she"; the model is told who is
     named in the chapter, and the people it puts on screen join the scene's cards."""
-    scene = service.mark_scene(session, book.mill, 3, 3, "Ключ")
+    scene = splitting.mark_scene(session, book.mill, 3, 3, "Ключ")
     assert scene.entity_ids == []  # "Она молча протянула ему серебряный ключ."
     model = BreakdownModel({"subscenes": [{**BREAKDOWN["subscenes"][1], "from": 3, "to": 3}]})
-    service.break_down(session, model, book, scene, book.mill)
+    splitting.break_down(session, model, book, scene, book.mill)
     assert "Лана" in model.context and "Ростан" in model.context
     lana = session.query(Entity).filter_by(project_id=book.id, name="Лана").one()
     assert lana.id in scene.entity_ids
@@ -290,7 +290,7 @@ def test_a_breakdown_names_who_the_chapter_makes_clear(session, book):
 def test_video_prompt_follows_the_scene_text_not_the_book(session, book):
     # Owner's notes 28.11, item 51: the prompt (and the first frame made from it) comes
     # from the scene's own text; the book's text stays only for the spoken lines.
-    scene = service.mark_scene(session, book.mill, 0, 3, "Ключ")
+    scene = splitting.mark_scene(session, book.mill, 0, 3, "Ключ")
     model = FakeModel()
     service.video_prompt(session, model, book, scene, "")
     assert model.context.startswith("Scene text:\n")  # no scene text yet: the book's text
@@ -303,7 +303,7 @@ def test_video_prompt_follows_the_scene_text_not_the_book(session, book):
 
 def test_a_change_in_the_dialogue_may_take_a_picture_in_or_leave_one_out(session, book):
     # Owner's notes 27.11, scene dialogue: "we need ..." / "no reference for ..." in words.
-    scene = service.mark_scene(session, book.mill, 0, 3, "Ключ")
+    scene = splitting.mark_scene(session, book.mill, 0, 3, "Ключ")
     model = FakeModel()
     scene.prompt, scene.reference_ids = service.video_prompt(session, model, book, scene, "")
     look = session.query(Image).filter_by(project_id=book.id, look_label="в платке").one()
@@ -596,20 +596,20 @@ class BreakdownModel(FakeModel):
         self.answer = answer
 
     def invoke_json(self, operation, messages, schema):
-        if schema is service.Breakdown:
+        if schema is splitting.Breakdown:
             self.system, self.context = messages[0].content, messages[1].content
             return schema.model_validate(self.answer)
         return super().invoke_json(operation, messages, schema)
 
 
 def _scene(session, book, start=0, end=3):
-    return service.mark_scene(session, book.mill, start, end, "Ключ")
+    return splitting.mark_scene(session, book.mill, start, end, "Ключ")
 
 
 def test_breakdown_makes_sub_scenes_with_the_book_s_own_lines(session, book):
     scene = _scene(session, book)
     model = BreakdownModel()
-    service.break_down(session, model, book, scene, book.mill)
+    splitting.break_down(session, model, book, scene, book.mill)
     subs = scene.subscenes
     assert [(s["from"], s["to"]) for s in subs] == [(0, 1), (2, 3)]
     # Only lines whose words stand in the scene text are kept; "…" joins two pieces of it.
@@ -629,7 +629,7 @@ def test_breakdown_makes_sub_scenes_with_the_book_s_own_lines(session, book):
 
 def test_a_breakdown_with_nothing_usable_keeps_the_scene_whole(session, book):
     scene = _scene(session, book)
-    service.break_down(session, BreakdownModel({"subscenes": []}), book, scene, book.mill)
+    splitting.break_down(session, BreakdownModel({"subscenes": []}), book, scene, book.mill)
     assert len(scene.subscenes) == 1
     assert (scene.subscenes[0]["from"], scene.subscenes[0]["to"]) == (0, 3)
 
@@ -696,7 +696,7 @@ def test_a_scene_picked_from_the_proposals_is_broken_down_at_once(
 
 def test_enrich_of_one_sub_scene_reads_only_its_paragraphs(session, book):
     scene = _scene(session, book)
-    service.break_down(session, BreakdownModel(), book, scene, book.mill)
+    splitting.break_down(session, BreakdownModel(), book, scene, book.mill)
     model = FakeModel()
     service.enrich_scene(session, model, book, scene, book.mill, "", sub=0)
     assert "Ростан подходит к мельнице." in model.context
@@ -717,11 +717,11 @@ def test_a_new_scene_is_an_episode_of_one_scene(client, session, book):
 def test_a_rebuilt_scene_spreads_its_blocks_in_place(session, book):
     """Blocks of a scene in the middle of an episode go right after it; later ones move."""
     first = _scene(session, book)
-    later = service.mark_scene(session, book.mill, 4, 5, "Потом")
+    later = splitting.mark_scene(session, book.mill, 4, 5, "Потом")
     later.episode = first.episode
     later.position = 1
     session.commit()
-    service.break_down(session, BreakdownModel(), book, first, book.mill)
+    splitting.break_down(session, BreakdownModel(), book, first, book.mill)
     made = service.spread(session, first)
     assert [s.position for s in made] == [0, 1] and later.position == 2
     session.expire_all()
@@ -745,7 +745,7 @@ def test_scenes_of_an_episode_never_share_a_title(session, book):
             {**BREAKDOWN["subscenes"][1], "heading": "У мельницы"},
         ]
     }
-    service.break_down(session, BreakdownModel(same), book, first, book.mill)
+    splitting.break_down(session, BreakdownModel(same), book, first, book.mill)
     made = service.spread(session, first)
     titles = [s.title for s in made]
     assert len(set(titles)) == 2
@@ -793,7 +793,7 @@ def test_deleting_the_last_scene_deletes_its_episode(client, session, book):
 def _episode_of_three(session, book):
     """Three scenes of one episode, as "Rebuild" leaves them."""
     scenes = [
-        service.mark_scene(session, book.mill, a, b, title)
+        splitting.mark_scene(session, book.mill, a, b, title)
         for a, b, title in [(0, 1, "Раз"), (2, 2, "Два"), (3, 3, "Три")]
     ]
     first = scenes[0]
@@ -964,8 +964,8 @@ def test_ticked_scenes_of_a_chapter_become_one_episode(client, session, book):
 def test_the_split_groups_related_scenes_into_episodes(client, session, book, monkeypatch):
     """Owner's notes 30.11, item 103: the model says which scenes make one episode; the
     cards picked from one episode land in it, a scene on its own stays an episode of one."""
-    assert "episode" in service.SPLIT_SYSTEM and "vivid" not in service.SPLIT_SYSTEM
-    monkeypatch.setattr(service, "LEAD_IN_CHARS", 0)  # the test's paragraphs are short
+    assert "episode" in splitting.SPLIT_SYSTEM and "vivid" not in splitting.SPLIT_SYSTEM
+    monkeypatch.setattr(splitting, "LEAD_IN_CHARS", 0)  # the test's paragraphs are short
     model = FakeModel(
         [
             {"from": 0, "to": 1, "title": "Дорога", "episode": 1, "episode_title": "Мельница"},
@@ -973,7 +973,7 @@ def test_the_split_groups_related_scenes_into_episodes(client, session, book, mo
             {"from": 4, "to": 4, "title": "Вечер", "episode": 2},
         ]
     )
-    split = service.propose_scenes(session, model, book.mill)
+    split = splitting.propose_scenes(session, model, book.mill)
     assert [p["episode"] for p in split.proposals] == [1, 1, 2]
 
     def no_model(*args):
@@ -1004,7 +1004,7 @@ def test_a_long_stretch_marked_by_hand_becomes_an_episode(client, session, book,
     url = f"/api/chapters/{book.mill.id}/scenes"
     short = client.post(url, json={"paragraph_from": 0, "paragraph_to": 3, "title": "Ключ"})
     assert short.json()["episode_size"] == 1 and calls == []
-    monkeypatch.setattr(service, "MARK_SPLIT_CHARS", 20)
+    monkeypatch.setattr(splitting, "MARK_SPLIT_CHARS", 20)
     long = client.post(url, json={"paragraph_from": 0, "paragraph_to": 3, "title": "Ключ 2"})
     assert long.json()["episode_size"] == 2 and calls == [1]
 

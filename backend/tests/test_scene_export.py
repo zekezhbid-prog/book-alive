@@ -167,10 +167,10 @@ def test_export_api_asks_for_a_model_and_a_known_format(client, session, book): 
 def test_every_scene_of_an_episode_archive_has_a_shot_plan(client, session, book, monkeypatch):  # noqa: F811 (fixtures from test_scenes)
     """Owner's notes 30.11, item 105: a scene's plan from its own export goes into the
     episode's archive as it is; a scene without one gets it from the model first."""
-    from app.scenes import service
+    from app.scenes import service, splitting
 
     first = _scene(client, session, book)
-    second = service.mark_scene(session, book.mill, 4, 4, "Вечер")
+    second = splitting.mark_scene(session, book.mill, 4, 4, "Вечер")
     service.group_scenes(session, first, [second.id])
     monkeypatch.setattr("app.api.scenes._text_model", lambda *a: PlanModel())
     exported = client.post(f"/api/scenes/{first.id}/export", json={"duration": 10})

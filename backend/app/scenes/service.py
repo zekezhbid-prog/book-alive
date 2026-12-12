@@ -1,4 +1,5 @@
-"""Scenes: a stretch of a chapter, who is in it, and the prompt that brings it to life."""
+"""Scenes: a stretch of a chapter, who is in it, and the prompt that brings it to life.
+The split into scenes and sub-scenes is in splitting.py, the archives in archive.py."""
 
 import re
 from dataclasses import dataclass
@@ -23,44 +24,7 @@ from app.models import (
     Image,
     Project,
     Scene,
-    SceneSplit,
-    now,
 )
-
-SPLIT_SYSTEM = """You divide one chapter of a book into scenes for a screen adaptation. \
-The paragraphs are numbered from 0.
-
-A scene is a continuous stretch of the text in one place and time. Rules:
-- Cover every paragraph, in order, with no gaps and no overlaps.
-- "from" and "to" are paragraph numbers, inclusive.
-- "title": a few words, in the language of the chapter. Scenes of one episode never \
-share a title: each names what happens in it.
-- "summary": one or two sentences in the language of the chapter: what happens in the \
-scene. It only tells the scenes apart in a list; the scene's text for the screen is \
-written later from the paragraphs.
-- A story told or remembered inside a conversation (someone recalls the past, tells what \
-happened elsewhere) belongs to the scene of that conversation, however long it is: it is \
-filmed as its own sub-scenes later. Do not cut the conversation around it.
-- A scene ends after its turn - the moment that changes the situation (a revelation, a \
-decision, a vow, an arrival) and the reactions to it - never in the middle of it.
-- A paragraph marked [heading] is a title of the book or the chapter, not part of the story.
-- Do not make a scene of a passage that only announces, sums up or comments on what a \
-neighbouring scene shows: join it to that scene. Two scenes must never tell the same event. \
-A short chapter is often a single scene.
-- Episodes: decide by the meaning what each piece becomes. A small, whole action is one \
-scene and an episode of its own. A whole action too long for one scene (one clip of 5 to 15 \
-seconds per moment) is told in several scenes that make one episode. Scenes that belong \
-together in sense (one action, one exchange, one chase) share an episode. "episode": the \
-episode's number, from 1, the same for every scene of it; an episode's scenes follow each \
-other. "episode_title": a few words for an episode of several scenes, on its first scene; \
-"" otherwise. Do not join scenes that only happen to be near each other.
-- "characters": names of those who take part, as the text writes them. When a scene calls \
-someone by a common word only ("the boys", "she", "the old man"), give the name the chapter \
-makes clear. "location": the name of the place, or an empty string.
-
-Reply with one JSON object and nothing else:
-{"scenes": [{"from": 0, "to": 4, "title": "", "summary": "", "episode": 1, \
-"episode_title": "", "characters": [], "location": ""}]}"""
 
 VIDEO_SYSTEM = """You write one prompt for an AI video generator that makes video with \
 sound: 5 to 15 seconds that bring a scene from a book to life.
@@ -110,25 +74,6 @@ breaks.
 
 Reply with one JSON object and nothing else:
 {"references": [1, 3], "prompt": ""}"""
-
-
-class SceneDraft(BaseModel):
-    start: int = Field(alias="from")
-    end: int = Field(alias="to")
-    title: str = ""
-    summary: str = ""
-    # The model no longer marks "vivid" scenes (owner's notes 30.11, item 118); an old answer
-    # may still carry the mark.
-    vivid: bool = False
-    # Scenes of one episode share its number (owner's notes 30.11, item 103); 0 is unknown.
-    episode: int = 0
-    episode_title: str = ""
-    characters: list[str] = Field(default_factory=list)
-    location: str = ""
-
-
-class SceneDrafts(BaseModel):
-    scenes: list[SceneDraft]
 
 
 class VideoAnswer(BaseModel):
@@ -191,12 +136,12 @@ def is_heading(paragraph: str, project_title: str, chapter_title: str) -> bool:
     return len(letters) >= 3 and line.upper() == line and line[-1] not in ".!?…"
 
 
-def _story_text(paragraphs: list[str], project_title: str, chapter_title: str) -> str:
+def story_text(paragraphs: list[str], project_title: str, chapter_title: str) -> str:
     """The paragraphs without title lines: what the cast of a scene is looked for in."""
     return "\n\n".join(p for p in paragraphs if not is_heading(p, project_title, chapter_title))
 
 
-def _project_title(session: Session, chapter: Chapter) -> str:
+def project_title(session: Session, chapter: Chapter) -> str:
     project = session.get(Project, chapter.project_id)
     return project.title if project else ""
 
@@ -221,7 +166,7 @@ def _stem(name: str) -> str:
     return re.sub(r"(?<=.{3})[аяоеыиьйуюіaeo]$", "", name.strip().casefold())
 
 
-def _mentions(text: str, name: str) -> bool:
+def mentions(text: str, name: str) -> bool:
     """The name, with any Slavic ending, in the text."""
     stem = _stem(name)
     return len(stem) >= 3 and bool(
@@ -236,269 +181,13 @@ def entities_in(session: Session, project_id: str, text: str, named: list[str]) 
     for entity in session.scalars(select(Entity).where(Entity.project_id == project_id)):
         names = [entity.name, *entity.aliases]
         by_model = any(norm(n) in wanted for n in names)
-        by_text = any(_mentions(text, n) for n in names)
+        by_text = any(mentions(text, n) for n in names)
         if by_model or by_text:
             found.append(entity.id)
     return found
 
 
-def propose_scenes(session: Session, model: TextModel, chapter: Chapter) -> SceneSplit:
-    """Ask the model for scene boundaries and keep them as the chapter's proposals. No card
-    is made or removed here: the user picks a proposal (owner's notes 27.11, item 25)."""
-    paragraphs = paragraphs_of(chapter)
-    book = _project_title(session, chapter)
-    numbered = "\n\n".join(
-        f"[{n}] [heading] {text}" if is_heading(text, book, chapter.title) else f"[{n}] {text}"
-        for n, text in enumerate(paragraphs)
-    )
-    headings = "\n".join(p for p in paragraphs if is_heading(p, book, chapter.title))
-    answer = model.invoke_json(
-        "split_scenes", [SystemMessage(SPLIT_SYSTEM), HumanMessage(numbered)], SceneDrafts
-    )
-    drafts = sorted(answer.scenes, key=lambda d: d.start)
-    # The model's numbers are a suggestion; the result must tile the chapter exactly.
-    spans: list[tuple[int, int, SceneDraft]] = []
-    cursor = 0
-    last = len(paragraphs) - 1
-    for index, draft in enumerate(drafts):
-        if cursor > last:
-            break
-        end = last if index == len(drafts) - 1 else min(max(draft.end, cursor), last)
-        spans.append((cursor, end, draft))
-        cursor = end + 1
-    spans = _join_lead_ins(spans, paragraphs, book, chapter.title)
-    proposals = []
-    for index, (start, end, draft) in enumerate(spans):
-        text = _story_text(paragraphs[start : end + 1], book, chapter.title)
-        # A name the model took from a title line is not someone in the scene either.
-        named = [
-            n
-            for n in [*draft.characters, draft.location]
-            if not (_mentions(headings, n) and not _mentions(text, n))
-        ]
-        proposals.append(
-            {
-                "from": start,
-                "to": end,
-                "title": draft.title.strip()[:300],
-                "summary": draft.summary.strip(),
-                "vivid": draft.vivid,
-                # Without a number from the model a scene is an episode of its own.
-                "episode": draft.episode if draft.episode > 0 else 10_000 + index,
-                "episode_title": draft.episode_title.strip()[:300],
-                "entity_ids": entities_in(session, chapter.project_id, text, named),
-            }
-        )
-    split = session.get(SceneSplit, chapter.id) or SceneSplit(
-        chapter_id=chapter.id, project_id=chapter.project_id
-    )
-    split.chapter_hash = chapter.content_hash
-    split.proposals = proposals
-    split.created_at = now()
-    session.add(split)
-    session.commit()
-    return split
-
-
-def scene_from_proposal(session: Session, chapter: Chapter, proposal: dict) -> Scene:
-    """The card of a proposal the user picked; picked twice, it is the same card."""
-    same = session.scalars(
-        select(Scene).where(
-            Scene.chapter_id == chapter.id,
-            Scene.chapter_hash == chapter.content_hash,
-            Scene.paragraph_from == proposal["from"],
-            Scene.paragraph_to == proposal["to"],
-            Scene.origin == "auto",
-        )
-    ).first()
-    if same is not None:
-        return same
-    scene = Scene(
-        project_id=chapter.project_id,
-        chapter_id=chapter.id,
-        chapter_hash=chapter.content_hash,
-        paragraph_from=proposal["from"],
-        paragraph_to=proposal["to"],
-        title=proposal["title"],
-        summary=proposal["summary"],
-        vivid=proposal.get("vivid", False),
-        origin="auto",
-        entity_ids=list(proposal["entity_ids"]),
-    )
-    _join_proposed_episode(session, chapter, proposal, scene)
-    session.add(scene)
-    session.commit()
-    return scene
-
-
-def _join_proposed_episode(
-    session: Session, chapter: Chapter, proposal: dict, scene: Scene
-) -> None:
-    """A card of a proposal joins the episode of the cards already made from proposals of
-    the same episode (owner's notes 30.11, item 103), in the chapter's order; the first card
-    of an episode makes it."""
-    split = session.get(SceneSplit, chapter.id)
-    number = proposal.get("episode")
-    siblings = [
-        p
-        for p in (split.proposals if split else [])
-        if number is not None and p.get("episode") == number
-    ]
-    target = None
-    for other in siblings:
-        if (other["from"], other["to"]) == (proposal["from"], proposal["to"]):
-            continue
-        card = session.scalars(
-            select(Scene).where(
-                Scene.chapter_id == chapter.id,
-                Scene.chapter_hash == chapter.content_hash,
-                Scene.paragraph_from == other["from"],
-                Scene.paragraph_to == other["to"],
-                Scene.origin == "auto",
-            )
-        ).first()
-        if card is not None and card.episode is not None:
-            target = card.episode
-            break
-    if target is None:
-        episode = own_episode(scene)
-        titled = next((p["episode_title"] for p in siblings if p.get("episode_title")), "")
-        if len(siblings) > 1 and titled:
-            episode.title = titled
-        return
-    members = sorted([*target.scenes, scene], key=lambda s: s.paragraph_from)
-    scene.episode = target
-    for n, member in enumerate(members):
-        member.position = n
-    distinct_titles([(m, m.summary) for m in members])
-
-
-# A stretch marked by hand longer than this is broken into scenes of one episode at once
-# (owner's notes 30.11, item 103); a shorter one stays one scene and asks no model.
-MARK_SPLIT_CHARS = 1500
-
-# A stretch with less story than this is a line or two of lead-in, not a scene to film.
-LEAD_IN_CHARS = 60
-
-
-def _join_lead_ins(
-    spans: list[tuple[int, int, SceneDraft]], paragraphs: list[str], book: str, title: str
-) -> list[tuple[int, int, SceneDraft]]:
-    """Join a stretch with almost no story to the scene after it (the last one to the scene
-    before), keeping that scene's title and description: owner's notes 26.11, a prologue
-    line "a miracle happened" became a second card about the same falling star."""
-    joined = list(spans)
-    n = 0
-    while len(joined) > 1 and n < len(joined):
-        start, end, _ = joined[n]
-        if len(_story_text(paragraphs[start : end + 1], book, title)) >= LEAD_IN_CHARS:
-            n += 1
-            continue
-        if n + 1 < len(joined):
-            _, next_end, draft = joined[n + 1]
-            joined[n : n + 2] = [(start, next_end, draft)]
-            n += 1  # joined once: a run of short lines must not melt into one scene (review)
-        else:
-            before_start, _, draft = joined[n - 1]
-            joined[n - 1 : n + 1] = [(before_start, end, draft)]
-            break
-    return joined
-
-
-def mark_scene(session: Session, chapter: Chapter, start: int, end: int, title: str) -> Scene:
-    """A scene the user marked in the reader. No model involved."""
-    picked = paragraphs_of(chapter)[start : end + 1]
-    text = "\n\n".join(picked)
-    story = _story_text(picked, _project_title(session, chapter), chapter.title)
-    scene = Scene(
-        project_id=chapter.project_id,
-        chapter_id=chapter.id,
-        chapter_hash=chapter.content_hash,
-        paragraph_from=start,
-        paragraph_to=end,
-        title=title.strip()[:300] or text[:60].strip(),
-        summary="",
-        vivid=False,
-        origin="manual",
-        entity_ids=entities_in(session, chapter.project_id, story, []),
-    )
-    own_episode(scene)
-    session.add(scene)
-    session.commit()
-    return scene
-
-
-# ---------- sub-scenes (owner's notes 28.11, items 67, 68) ----------
-
-BREAKDOWN_SYSTEM = """You break one scene of a book into sub-scenes for a screen \
-adaptation, the way a screenwriter writes a scene breakdown. The scene's paragraphs are \
-numbered; the paragraphs before and after are given for context only.
-
-A sub-scene is one place, one time and one action (or one exchange of lines). Start a new \
-sub-scene when the place or the time changes, when someone enters or leaves and that \
-changes the situation, or when the goal changes or the situation turns. A story a \
-character tells or remembers is not someone talking: show the events of it as sub-scenes \
-of their own, in their own place and time, one for each different event, with the telling \
-as a voice-over; the return to the present is a new sub-scene. Smaller is better: each \
-sub-scene must fit one video clip of 5 to 15 seconds. A scene with a single action is one \
-sub-scene.
-
-For each sub-scene, in the language of the book:
-- "heading": where and when, as the text says or clearly implies ("" for what is not \
-known), and a mark in the language of the book for a remembered or told event, for \
-example "a hut by the river - night, remembered".
-- "past": true for events a character tells or remembers.
-- "cast": who is on screen, by name. When the text calls someone by a common word only \
-("the boys", "she", "the old man"), give the name the chapter makes clear (see "Named in \
-the chapter so far"); leave out who cannot be told.
-- "action": what is seen and heard, in the present tense, one thing after another. Only \
-what a camera can show: feelings through face, gesture and pause. Never write "he \
-remembers that..." - show the remembered events themselves.
-- "lines": the spoken lines copied word for word from the scene's paragraphs, each with \
-who says it and how; the telling of a story is a voice-over ("voice": true) over the \
-sub-scene of that event. At most about 35 words of lines per sub-scene: give the rest of a \
-long speech to the next sub-scenes, in order.
-- "goal": one line - who wants what here and what stands in the way; "" if nothing.
-- "from", "to": the numbers of the paragraphs it comes from, inclusive; sub-scenes made \
-from one long paragraph share it.
-Add nothing the book and the neighbouring paragraphs do not give.
-
-Reply with one JSON object and nothing else:
-{"subscenes": [{"from": 0, "to": 0, "heading": "", "past": false, "cast": [], \
-"action": "", "lines": [{"who": "", "how": "", "text": "", "voice": false}], "goal": ""}]}"""
-
-
-class SpokenLine(BaseModel):
-    who: str = ""
-    how: str = ""
-    text: str = ""
-    voice: bool = False
-
-
-class SubsceneDraft(BaseModel):
-    start: int = Field(default=0, alias="from")
-    end: int = Field(default=0, alias="to")
-    heading: str = ""
-    past: bool = False
-    cast: list[str] = Field(default_factory=list)
-    action: str = ""
-    lines: list[SpokenLine] = Field(default_factory=list)
-    goal: str = ""
-
-
-class Breakdown(BaseModel):
-    subscenes: list[SubsceneDraft] = Field(default_factory=list)
-
-
-def _words(text: str) -> str:
-    return re.sub(r"[\W_]+", " ", text.casefold()).strip()
-
-
-def is_quoted(line: str, source: str) -> bool:
-    """The book's own words: every piece of the line between "…" stands in the source."""
-    pieces = [_words(p) for p in re.split(r"…|\.\.\.", line)]
-    pieces = [p for p in pieces if p]
-    return bool(pieces) and all(p in _words(source) for p in pieces)
+# ---------- the scene text made of its blocks ----------
 
 
 def render_subscenes(subscenes: list[dict]) -> str:
@@ -524,102 +213,6 @@ def set_subscenes(scene: Scene, subscenes: list[dict]) -> None:
     # A JSON list is saved only when a new list is assigned.
     scene.subscenes = [dict(s) for s in subscenes]
     scene.summary = render_subscenes(scene.subscenes)
-
-
-def break_down(
-    session: Session, model: TextModel, project: Project, scene: Scene, chapter: Chapter
-) -> None:
-    """The scene's text for the screen, block by block, written anew from the book's text
-    ("Rebuild" and a new card); the author's changes to it are replaced."""
-    paragraphs = paragraphs_of(chapter)
-    book, title = project.title, chapter.title
-    first, last = scene.paragraph_from, scene.paragraph_to
-
-    def numbered(start: int, end: int) -> str:
-        return "\n\n".join(
-            f"[{n}] {paragraphs[n]}"
-            for n in range(max(start, 0), min(end, len(paragraphs) - 1) + 1)
-            if not is_heading(paragraphs[n], book, title)
-        )
-
-    so_far = _story_text(paragraphs[: last + 1], book, title)
-    named_in_chapter = ", ".join(
-        entity.name
-        for entity in (session.get(Entity, i) for i in entities_in(session, project.id, so_far, []))
-        if entity is not None
-    )
-    message = "\n".join(
-        [
-            "Before the scene (context only):",
-            numbered(first - 3, first - 1) or "(start of the chapter)",
-            "",
-            "The scene:",
-            numbered(first, last),
-            "",
-            "After the scene (context only):",
-            numbered(last + 1, last + 3) or "(end of the chapter)",
-            "",
-            # The scene may say only "the boys" or "she": the chapter tells who they are
-            # (owner's notes 05.12, item 152).
-            "Named in the chapter so far: " + (named_in_chapter or "nobody"),
-        ]
-    )
-    answer = model.invoke_json(
-        "break_down_scene", [SystemMessage(BREAKDOWN_SYSTEM), HumanMessage(message)], Breakdown
-    )
-    source = "\n\n".join(paragraphs[first : last + 1])
-    subscenes = []
-    for draft in sorted(answer.subscenes, key=lambda d: d.start):
-        start = min(max(draft.start, first), last)
-        end = min(max(draft.end, start), last)
-        lines = [
-            {
-                "who": ln.who.strip(),
-                "how": ln.how.strip(),
-                "text": ln.text.strip(),
-                "voice": ln.voice,
-            }
-            for ln in draft.lines
-            if is_quoted(ln.text, source)  # an unverified line is dropped, never shown
-        ]
-        if not (draft.action.strip() or lines):
-            continue
-        cast = [c.strip() for c in draft.cast if c.strip()]
-        subscenes.append(
-            {
-                "from": start,
-                "to": end,
-                "heading": draft.heading.strip()[:300],
-                "past": draft.past,
-                "cast": cast,
-                # Only who the model put on screen: a long paragraph names many more.
-                "entity_ids": entities_in(session, project.id, " ".join(cast), cast),
-                "action": draft.action.strip(),
-                "lines": lines,
-                "goal": draft.goal.strip(),
-            }
-        )
-    if not subscenes:
-        # Nothing usable: the scene stays one block made of its book text.
-        subscenes = [
-            {
-                "from": first,
-                "to": last,
-                "heading": "",
-                "past": False,
-                "cast": [],
-                "entity_ids": list(scene.entity_ids),
-                "action": _story_text(paragraphs[first : last + 1], book, title),
-                "lines": [],
-                "goal": "",
-            }
-        ]
-    set_subscenes(scene, subscenes)
-    # Who the blocks put on screen is in the scene, even when its text only says "she".
-    scene.entity_ids = list(
-        dict.fromkeys([*scene.entity_ids, *(i for sub in subscenes for i in sub["entity_ids"])])
-    )
-    session.commit()
 
 
 # ---------- episodes (owner's notes 29.11, items 69 to 73) ----------
@@ -1274,7 +867,7 @@ def enrich_scene(
         current, entity_ids = block["action"], block["entity_ids"]
 
     def around(start: int, end: int) -> str:
-        return _story_text(paragraphs[max(start, 0) : max(end, 0)], book, title)
+        return story_text(paragraphs[max(start, 0) : max(end, 0)], book, title)
 
     cast = [session.get(Entity, entity_id) for entity_id in entity_ids]
     lines = [
@@ -1282,7 +875,7 @@ def enrich_scene(
         current.strip() or "(none yet)",
         "",
         "Scene text:",
-        _story_text(paragraphs[first : last + 1], book, title),
+        story_text(paragraphs[first : last + 1], book, title),
         "",
         "Before the scene:",
         around(first - 4, first) or "(start of the chapter)",

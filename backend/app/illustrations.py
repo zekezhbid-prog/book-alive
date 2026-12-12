@@ -18,7 +18,7 @@ from app.images.styles import style_key, style_prompt
 from app.llm.calls import TextModel
 from app.models import KIND_CHARACTER, Entity, Illustration, Image, Project
 from app.rag.index import index_project, search
-from app.scenes.service import _mentions, is_heading, paragraphs_of
+from app.scenes.service import is_heading, mentions, paragraphs_of
 
 PLAN_SYSTEM = """You help an author make an illustration of their book. You get the \
 conversation so far, passages of the book found for the request and the cards of those \
@@ -60,7 +60,7 @@ class Plan(BaseModel):
 def _cards(session: Session, project: Project, text: str) -> list[Entity]:
     """Cards named in the request or the passages: the only ones offered to the model."""
     cards = session.scalars(select(Entity).where(Entity.project_id == project.id)).all()
-    return [c for c in cards if any(_mentions(text, n) for n in [c.name, *c.aliases])][:30]
+    return [c for c in cards if any(mentions(text, n) for n in [c.name, *c.aliases])][:30]
 
 
 def _pictures(entity: Entity, key: str) -> list[Image]:

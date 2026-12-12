@@ -15,7 +15,7 @@ from app.images.prompts import refine_image_prompt
 from app.images.styles import style_key, style_prompt
 from app.llm.calls import BadModelOutput, ModelNotConfigured, TextModel, estimate_tokens
 from app.models import Chapter, Entity, Episode, Image, Project, Scene, SceneSplit
-from app.scenes import archive, export, service
+from app.scenes import archive, export, service, splitting
 
 router = APIRouter(prefix="/api", tags=["scenes"])
 
@@ -560,7 +560,7 @@ def split_estimate(chapter_id: str, session: SessionDep) -> SplitEstimate:
     split = session.get(SceneSplit, chapter.id)
     tokens = estimate_tokens(chapter.text)
     return SplitEstimate(
-        input_tokens=tokens + estimate_tokens(service.SPLIT_SYSTEM) + overhead,
+        input_tokens=tokens + estimate_tokens(splitting.SPLIT_SYSTEM) + overhead,
         output_tokens=max(300, tokens // 8),
         existing=len(split.proposals) if split else 0,
     )
@@ -616,7 +616,7 @@ def split(chapter_id: str, session: SessionDep, again: bool = False) -> Proposal
     # Scenes are the light model's work, like their prompts (owner's notes 25.11).
     model = _text_model(session, chapter.project_id, "prompts")
     try:
-        service.propose_scenes(session, model, chapter)
+        splitting.propose_scenes(session, model, chapter)
     except BadModelOutput as exc:
         raise HTTPException(502, f"bad_model_output: {exc}") from exc
     except Exception as exc:
@@ -643,13 +643,13 @@ def pick_proposal(chapter_id: str, number: int, session: SessionDep) -> SceneBri
             Scene.origin == "auto",
         )
     )
-    scene = service.scene_from_proposal(session, chapter, proposal)
+    scene = splitting.scene_from_proposal(session, chapter, proposal)
     # A new card is broken down at once (the press that makes it asks for it); one picked
     # again keeps the author's changes. Without a model it stays whole: "Rebuild" later.
     if before is None and not chapter.private:
         try:
             model = TextModel(session, chapter.project_id, "prompts")
-            service.break_down(
+            splitting.break_down(
                 session, model, session.get(Project, scene.project_id), scene, chapter
             )
             service.spread(session, scene)
@@ -664,14 +664,16 @@ def mark(chapter_id: str, body: MarkRequest, session: SessionDep) -> SceneBrief:
     count = len(service.paragraphs_of(chapter))
     if not 0 <= body.paragraph_from <= body.paragraph_to < count:
         raise HTTPException(422, "bad_scene_range")
-    scene = service.mark_scene(session, chapter, body.paragraph_from, body.paragraph_to, body.title)
+    scene = splitting.mark_scene(
+        session, chapter, body.paragraph_from, body.paragraph_to, body.title
+    )
     # Too long for one scene (owner's notes 30.11, item 103): broken into scenes of one
     # episode at once, as a picked proposal is; without a model it stays whole.
-    long = len(service.scene_text(scene, chapter)) > service.MARK_SPLIT_CHARS
+    long = len(service.scene_text(scene, chapter)) > splitting.MARK_SPLIT_CHARS
     if long and not chapter.private:
         try:
             model = TextModel(session, chapter.project_id, "prompts")
-            service.break_down(
+            splitting.break_down(
                 session, model, session.get(Project, scene.project_id), scene, chapter
             )
             service.spread(session, scene)
@@ -813,7 +815,7 @@ def rebuild(scene_id: str, session: SessionDep) -> SceneOut:
         raise HTTPException(403, "chapter_private")
     model = _text_model(session, project.id, "prompts")
     try:
-        service.break_down(session, model, project, scene, chapter)
+        splitting.break_down(session, model, project, scene, chapter)
         service.spread(session, scene)
     except BadModelOutput as exc:
         raise HTTPException(502, f"bad_model_output: {exc}") from exc
