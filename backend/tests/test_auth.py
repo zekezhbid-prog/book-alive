@@ -4,9 +4,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import auth, mail
+from app.api import scenes as scenes_api
 from app.config import settings
 from app.db import get_engine
 from app.main import app
+from app.models import Episode, Scene
 
 OWNER = "owner@x.test"
 GUEST = "guest@x.test"
@@ -189,6 +191,50 @@ def test_every_user_sees_only_their_own_books(owner, guest):
     assert guest.delete(f"/api/projects/{mine}").status_code == 404
     assert owner.get(f"/api/projects/{theirs}").status_code == 404
     assert guest.get(f"/api/projects/{theirs}").status_code == 200
+
+
+def test_another_users_episode_is_closed(owner, guest, monkeypatch):
+    guest.post("/api/register", json={"email": GUEST, "password": PASSWORD})
+    mine = make_project(owner, "auth-test episode")
+    chapter = owner.post(f"/api/projects/{mine}/chapters", json={"title": "One"}).json()["id"]
+    with Session(get_engine()) as db:
+        episode = Episode(project_id=mine, chapter_id=chapter, reference_ids=["kept"])
+        episode.scenes = [
+            Scene(
+                project_id=mine,
+                chapter_id=chapter,
+                chapter_hash="h",
+                paragraph_from=number,
+                paragraph_to=number,
+                origin="manual",
+                position=number,
+            )
+            for number in (0, 1)
+        ]
+        db.add(episode)
+        db.commit()
+        episode_id, scene_ids = episode.id, [s.id for s in episode.scenes]
+    # The archive is the only one of these that asks a model (for the missing shot plans).
+    planned = []
+    monkeypatch.setattr(scenes_api, "_plan_missing", lambda *args: planned.append(args))
+
+    url = f"/api/episodes/{episode_id}"
+    for method, path, body in (
+        ("GET", url, None),
+        ("GET", f"{url}/archive", None),
+        ("POST", f"{url}/merge", {"scene_ids": scene_ids}),
+        ("PUT", f"{url}/references", {"image_ids": []}),
+    ):
+        denied = guest.request(method, path, json=body)
+        assert denied.status_code == 404, f"{method} {path}"
+        assert denied.json()["detail"] == "project_not_found", f"{method} {path}"
+
+    assert planned == []
+    with Session(get_engine()) as db:
+        episode = db.get(Episode, episode_id)
+        assert [s.id for s in episode.scenes] == scene_ids
+        assert episode.reference_ids == ["kept"]
+    assert owner.get(url).status_code == 200
 
 
 def test_books_from_before_accounts_go_to_the_owner(client, accounts):

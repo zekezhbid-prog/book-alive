@@ -28,6 +28,7 @@ from app.models import (
     AnalysisRun,
     Chapter,
     Entity,
+    Episode,
     Illustration,
     Image,
     PasswordReset,
@@ -199,10 +200,11 @@ _OWNED = {
     "entities": Entity,
     "images": Image,
     "scenes": Scene,
+    "episodes": Episode,
     "illustrations": Illustration,
 }
 _PATH = re.compile(
-    r"^/api/(projects|chapters|entities|images|scenes|illustrations|analysis)/([^/]+)"
+    r"^/api/(projects|chapters|entities|images|scenes|episodes|illustrations|analysis)/([^/]+)"
 )
 
 
