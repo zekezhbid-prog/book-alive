@@ -20,8 +20,8 @@
 | Сцены | `scenes/` | сцены, эпизоды, видеопромпты, архив | `service`, `splitting`, `export`, `archive` | Scene, Episode, SceneSplit |
 | Проверки | `review/` | проверки текста, бета-читатель, статистика, типографика | `service`, `beta`, `continuity`, `stats`, `typography` | BetaReview |
 | Чат | `rag/` | локальные эмбеддинги, индекс, поиск, агент LangGraph, ответы с цитатами | `index`, `chat`, `jobs` | Chunk, ChatThread, ChatMessage |
-| Картинки | `images/`, `illustrations.py` | стиль, ракурсы, промпты, генерация, проверка стиля, разбор референсов | `generate`, `prompts`, `styles`, `store`, `angles` | Image и файлы картинок |
-| Модели ИИ | `llm/` | создание моделей, вызовы, расход, модель на задачу, параллельные пакеты | `registry`, `calls.TextModel`, `prefs`, `parallel` | UsageEvent |
+| Картинки | `images/`, `illustrations.py` | стиль, ракурсы, промпты, генерация, проверка стиля, разбор референсов, выбор ракурса и опорных картинок для рисунка | `generate`, `prompts`, `styles`, `store`, `angles`, `drawing.plan` | Image и файлы картинок |
+| Модели ИИ | `llm/` | создание моделей, вызовы, расход, модель на задачу, параллельные пакеты | `registry`, `calls.TextModel`, `calls.record_usage`, `prefs`, `parallel`, `usage.report` (страница расхода, маршрут `api/usage.py`) | UsageEvent |
 | Основа | `models.py`, `db.py`, `config.py`, `crypto.py` | таблицы, сессии, настройки, ключи | - | Connection, AppSetting (пишут `api/connections`, `llm/provision`) |
 | Фронт | `frontend/src/` | интерфейс | `api.ts` - единственный клиент сервера, `i18n.tsx` - все строки | - |
 
@@ -35,8 +35,8 @@
 - Из чужого пакета брать только имена без подчёркивания; проверяет `tests/test_architecture.py`.
   Внутри пакета между соседними файлами пока нарушено (см. «Известные отступления», 3).
 - В сеть ходят только `llm/registry`, `images/generate`, `mail`; SDK провайдера импортирует
-  только `llm/registry`; модель для вызова строит только `TextModel` (исключение - проверка
-  подключения, см. ниже). Это тоже проверяет `tests/test_architecture.py`.
+  только `llm/registry`; модель для вызова строит только `TextModel` (проверка подключения
+  тоже, через `TextModel.for_connection`). Это тоже проверяет `tests/test_architecture.py`.
 
 ## Как приложение работает при запуске
 - Один процесс: `uvicorn` без `--workers` (`Dockerfile`), один контейнер. Фоновая работа -
@@ -64,5 +64,5 @@
 3. Внутренние имена соседних файлов в `scenes/export`, `rag/chat`, `analysis/deep` (`illustrations` исправлен). Петля пакетов `analysis ↔ scenes`: `analysis/entities` → `scenes/cards`, `scenes/service` → `analysis/entities.norm` (план: общий `names.py`, LOR-9).
 4. Большие `Entities.tsx`, `Scenes.tsx`, `ReferenceChat.tsx`.
 5. Типы API дублируются вручную в `api.ts`.
-- Найдены 24.12.2026: проверка подключения (`api/connections.py`) зовёт модель мимо `TextModel`, вызов не попадает в журнал расхода; `api/scenes.py`, `api/images.py`, `api/analysis.py` по 800-1000 строк, предметная работа в маршрутах.
-- Мелочи: `images/generate.py` ходит к провайдеру своим `httpx`, мимо `llm/registry.py`, и сам пишет `UsageEvent`; `ChapterExtraction` - и `review/continuity.py`, `Chapter` - `api/projects.py` и `services/versions.py`.
+- Найдены 24.12.2026: `api/scenes.py`, `api/images.py`, `api/analysis.py` по 800-1000 строк, предметная работа в маршрутах (LOR-62; страница расхода уже вынесена в `llm/usage.py`, LOR-66; выбор опорных картинок рисунка - в `images/drawing.py`, LOR-67). Проверка подключения в настройках идёт через `TextModel.for_connection` и пишется в журнал расхода (исправлено 24.12.2026, LOR-61).
+- Мелочи: `images/generate.py` ходит к провайдеру своим `httpx`, мимо `llm/registry.py`; журнал расхода пишет одна функция `llm/calls.record_usage` (её зовут `TextModel` и `ImageModel`). `ChapterExtraction` пишет и `review/continuity.py`. Текст главы пишут трое: `api/projects.py` (правка, склейка, разрез) и `api/review.py` (принятые правки) через `Chapter.set_text`, который пересчитывает хеш; `services/versions.py` при откате копирует текст и хеш из ревизии.

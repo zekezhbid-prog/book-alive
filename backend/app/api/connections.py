@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.crypto import KeyUnreadable, decrypt, encrypt, mask
 from app.db import SessionDep, release_connection
 from app.llm import prefs, registry
+from app.llm.calls import TextModel
 from app.models import KIND_OPENAI, AppSetting, Connection
 
 router = APIRouter(prefix="/api", tags=["connections"])
@@ -195,12 +196,13 @@ def connection_models(connection_id: str, session: SessionDep) -> list[ModelOut]
 
 @router.post("/connections/{connection_id}/test")
 def test_connection(connection_id: str, body: TestRequest, session: SessionDep) -> TestResult:
-    """One tiny real request, so the user knows the key and the model work."""
+    """One tiny real request, so the user knows the key and the model work.
+
+    Through `TextModel` like every other call, so its tokens land in the usage journal."""
     connection = _connection(session, connection_id)
-    release_connection(session)  # the provider may take a while to answer
     try:
-        llm = registry.chat_model(connection, body.model)
-        answer = llm.invoke([HumanMessage("Reply with the single word: ready")])
+        model = TextModel.for_connection(session, connection, body.model)
+        answer = model.ask("connection_test", [HumanMessage("Reply with the single word: ready")])
     except KeyUnreadable as exc:
         raise HTTPException(409, str(exc)) from exc
     except Exception as exc:

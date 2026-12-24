@@ -17,6 +17,7 @@ from app.api import (
     projects,
     review,
     scenes,
+    usage,
     voice,
 )
 from app.config import settings
@@ -55,6 +56,7 @@ app.include_router(scenes.router)
 app.include_router(illustrations.router)
 app.include_router(review.router)
 app.include_router(voice.router)
+app.include_router(usage.router)
 
 # In production the API also serves the built frontend; in development Vite does.
 if settings.frontend_dist.is_dir():

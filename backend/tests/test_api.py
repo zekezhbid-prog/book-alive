@@ -288,3 +288,34 @@ def test_a_service_that_refuses_the_server_gets_its_own_error(client, monkeypatc
     assert response.status_code == 502
     assert response.json()["detail"].startswith("provider_refused")
     client.delete(f"/api/connections/{conn}")
+
+
+def test_connection_check_lands_in_the_usage_journal(client, monkeypatch):
+    """The check in Settings is a real call: its tokens are counted like any other (LOR-61)."""
+    from langchain_core.messages import AIMessage
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from app.db import get_engine
+    from app.llm import registry
+    from app.models import UsageEvent
+
+    conn = client.post(
+        "/api/connections",
+        json={"name": "Checked", "base_url": "https://example.test/v1", "api_key": "k"},
+    ).json()["id"]
+
+    class Model:
+        def invoke(self, _messages):
+            usage = {"input_tokens": 7, "output_tokens": 1, "total_tokens": 8}
+            return AIMessage("ready", usage_metadata=usage)
+
+    monkeypatch.setattr(registry, "chat_model", lambda _c, _m: Model())
+    response = client.post(f"/api/connections/{conn}/test", json={"model": "m"})
+    assert response.json() == {"reply": "ready", "input_tokens": 7, "output_tokens": 1}
+    with Session(get_engine()) as session:
+        event = session.scalars(
+            select(UsageEvent).where(UsageEvent.connection_name == "Checked")
+        ).one()
+    assert (event.operation, event.model, event.input_tokens) == ("connection_test", "m", 7)
+    client.delete(f"/api/connections/{conn}")

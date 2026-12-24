@@ -39,8 +39,8 @@ NETWORK_LIBS = (
 # Provider SDKs: only the registry builds models (CLAUDE.md, "All model access").
 PROVIDER_SDKS = ("openai", "anthropic", "langchain_openai", "langchain_anthropic", "google")
 # A chat model is built for a call only inside TextModel, so the call lands in the usage
-# journal. The connection check in Settings still builds its own: to be moved under TextModel.
-CHAT_MODEL_CALLERS = {"llm/calls.py", "api/connections.py"}
+# journal (the connection check in Settings too, through `TextModel.for_connection`).
+CHAT_MODEL_CALLERS = {"llm/calls.py"}
 
 
 def _modules():

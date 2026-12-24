@@ -23,7 +23,8 @@ from app.crypto import decrypt
 from app.db import release_connection
 from app.images.styles import CUSTOM
 from app.llm import prefs
-from app.models import Connection, Image, Project, UsageEvent, new_id
+from app.llm.calls import record_usage
+from app.models import Connection, Image, Project, new_id
 
 TIMEOUT = httpx.Timeout(300, connect=20)
 
@@ -108,19 +109,16 @@ class ImageModel:
             raise ImageGenerationFailed(str(exc)[:300]) from exc
         if image is None:
             raise ImageGenerationFailed("the model returned no image")
-        with Session(self.engine) as journal:
-            journal.add(
-                UsageEvent(
-                    project_id=self.project_id,
-                    operation="image",
-                    connection_name=self.connection_name,
-                    model=self.model_name,
-                    input_tokens=usage.get("prompt_tokens", 0) or 0,
-                    output_tokens=usage.get("completion_tokens", 0) or 0,
-                    action_id=new_id(),
-                )
-            )
-            journal.commit()
+        record_usage(
+            self.engine,
+            project_id=self.project_id,
+            operation="image",
+            connection_name=self.connection_name,
+            model=self.model_name,
+            input_tokens=usage.get("prompt_tokens", 0) or 0,
+            output_tokens=usage.get("completion_tokens", 0) or 0,
+            action_id=new_id(),
+        )
         return image
 
     def _via_chat(

@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -13,9 +13,7 @@ from app.db import SessionDep
 from app.image_output import file_url
 from app.images import angles
 from app.images.styles import style_key
-from app.llm import registry
 from app.llm.calls import ModelNotConfigured, TextModel
-from app.llm.provision import HUBRIS_NAME
 from app.lookups import project_or_404
 from app.models import (
     FACT_PERMANENT,
@@ -29,11 +27,9 @@ from app.models import (
     AnalysisRun,
     Chapter,
     ChapterExtraction,
-    Connection,
     Entity,
     Image,
     Project,
-    UsageEvent,
 )
 
 router = APIRouter(prefix="/api", tags=["analysis"])
@@ -154,37 +150,6 @@ class DescriptionPatch(BaseModel):
 
 class SplitRequest(BaseModel):
     name: str
-
-
-class UsageRow(BaseModel):
-    """One user action: a whole search, one chat question, one picture."""
-
-    created_at: datetime
-    operation: str
-    connection_name: str
-    model: str
-    calls: int
-    input_tokens: int
-    output_tokens: int
-    # Rubles at the provider's current prices; None when it publishes none for the model.
-    cost_rub: float | None = None
-
-
-class UsageOut(BaseModel):
-    rows: list[UsageRow]  # newest first, one page
-    total_rows: int
-    input_tokens: int
-    output_tokens: int
-    cost_rub: float | None = None
-    # What is left on the provider account (Hubris), None when it cannot be told.
-    balance_rub: float | None = None
-    # RUB for Hubris, USD for OpenRouter's credits (owner's notes 30.11, item 129); the
-    # field keeps its old name.
-    balance_currency: str = "RUB"
-    balance_connection: str = ""
-    # Why there is no balance: "no_connection", "no_limit" (the key sees no account money
-    # and has no limit of its own) or "unreachable".
-    balance_problem: str = ""
 
 
 def _kind(kind: str) -> str:
@@ -681,103 +646,3 @@ def split_entity(entity_id: str, body: SplitRequest, session: SessionDep) -> Ent
     separate = analysis.split_by_hand(session, entity, body.name)
     session.commit()
     return get_entity(separate.id, session)
-
-
-USAGE_PAGE = 20
-
-
-@router.get("/projects/{project_id}/usage")
-def usage(
-    project_id: str,
-    session: SessionDep,
-    offset: int = 0,
-    limit: int = USAGE_PAGE,
-    since: datetime | None = None,
-    until: datetime | None = None,
-) -> UsageOut:
-    """`since` and `until` (UTC) bound the period: the page asks for the user's own day."""
-    query = select(UsageEvent).where(UsageEvent.project_id == project_id)
-    if since is not None:
-        query = query.where(UsageEvent.created_at >= _utc_naive(since))
-    if until is not None:
-        query = query.where(UsageEvent.created_at < _utc_naive(until))
-    events = session.scalars(query.order_by(UsageEvent.created_at)).all()
-    names = {e.connection_name for e in events}
-    connections = {
-        c.name: c for c in session.scalars(select(Connection).where(Connection.name.in_(names)))
-    }
-    prices = {name: registry.model_prices(c) for name, c in connections.items()}
-
-    def cost(event: UsageEvent) -> float | None:
-        price = prices.get(event.connection_name, {}).get(event.model)
-        if price is None:
-            return None
-        return (event.input_tokens * price[0] + event.output_tokens * price[1]) / 1_000_000
-
-    # Calls of one action share its id; older calls, made before ids, stand alone.
-    actions: dict[str, list[UsageEvent]] = {}
-    for event in events:
-        actions.setdefault(event.action_id or event.id, []).append(event)
-    rows = [_usage_row(calls, cost) for calls in actions.values()]
-    rows.sort(key=lambda r: r.created_at, reverse=True)
-    costs = [r.cost_rub for r in rows]
-    balance, where, problem, currency = None, "", "no_connection", "RUB"
-    for candidate in _balance_connections(session, names):
-        found, unit = registry.balance(candidate)
-        if isinstance(found, float | int):
-            balance, where, problem, currency = float(found), candidate.name, "", unit
-            break
-        problem = found or registry.BALANCE_UNREACHABLE
-    return UsageOut(
-        rows=rows[max(0, offset) : max(0, offset) + max(1, min(limit, 200))],
-        total_rows=len(rows),
-        input_tokens=sum(r.input_tokens for r in rows),
-        output_tokens=sum(r.output_tokens for r in rows),
-        cost_rub=sum(c for c in costs if c is not None)
-        if any(c is not None for c in costs)
-        else None,
-        balance_rub=balance,
-        balance_currency=currency,
-        balance_connection=where if balance is not None else "",
-        balance_problem=problem,
-    )
-
-
-def _utc_naive(moment: datetime) -> datetime:
-    """Usage times are stored as naive UTC."""
-    if moment.tzinfo is None:
-        return moment
-    return moment.astimezone(UTC).replace(tzinfo=None)
-
-
-def _balance_connections(session: SessionDep, used: set[str]) -> list[Connection]:
-    """The Hubris connection first, then any other Hubris one (by its address), including
-    those this project's calls went through."""
-    rows = session.scalars(select(Connection)).all()
-    hubris = [c for c in rows if c.name == HUBRIS_NAME or "hubris" in (c.base_url or "").casefold()]
-    return sorted(hubris, key=lambda c: (c.name != HUBRIS_NAME, c.name not in used))
-
-
-ANALYSIS_STEPS = ("find_", "merge_", "summarize_", "check_", "looks_", "adopt_")
-
-
-def _usage_row(calls: list[UsageEvent], cost) -> UsageRow:
-    operations = [c.operation for c in calls]
-    operation = operations[0]
-    # A search is many kinds of calls; it is named after what the user started.
-    for step in ANALYSIS_STEPS:
-        found = next((o for o in operations if o.startswith(step)), None)
-        if found:
-            operation = "find_" + found.removeprefix(step)
-            break
-    costs = [cost(c) for c in calls]
-    return UsageRow(
-        created_at=calls[0].created_at,
-        operation=operation,
-        connection_name=calls[0].connection_name,
-        model=", ".join(dict.fromkeys(c.model for c in calls)),
-        calls=len(calls),
-        input_tokens=sum(c.input_tokens for c in calls),
-        output_tokens=sum(c.output_tokens for c in calls),
-        cost_rub=None if all(c is None for c in costs) else sum(c or 0 for c in costs),
-    )

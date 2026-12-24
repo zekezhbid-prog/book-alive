@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Annotated, Literal
 from urllib.parse import quote
@@ -13,6 +12,7 @@ from app.config import settings
 from app.db import SessionDep
 from app.image_output import ImageOut, file_url, image_out
 from app.images import angles, store
+from app.images import drawing as drawing_plan
 from app.images.generate import (
     SIZES,
     ImageGenerationFailed,
@@ -22,7 +22,6 @@ from app.images.generate import (
 from app.images.prompts import (
     LANGUAGES,
     build_image_prompt,
-    chapters_between,
     find_variants,
     find_views,
     refine_image_prompt,
@@ -35,10 +34,8 @@ from app.llm.calls import ModelNotConfigured, TextModel
 from app.lookups import project_or_404
 from app.models import (
     KIND_CHARACTER,
-    Chapter,
     Entity,
     Image,
-    Project,
 )
 
 router = APIRouter(prefix="/api", tags=["images"])
@@ -300,7 +297,7 @@ def update_image(image_id: str, patch: store.ImagePatch, session: SessionDep) ->
     project = project_or_404(session, image.project_id)
     if patch.angle is not None:
         entity = session.get(Entity, image.entity_id) if image.entity_id else None
-        if patch.angle not in ("", *angles.ANGLES, *_view_keys(entity)):
+        if patch.angle not in ("", *angles.ANGLES, *drawing_plan.view_keys(entity)):
             raise HTTPException(422, "bad_angle")
     store.update(image, patch)
     session.commit()
@@ -316,59 +313,23 @@ def delete_image(image_id: str, session: SessionDep) -> None:
 # ---------- generation ----------
 
 
-@dataclass
-class Drawing:
-    project: Project
-    chapters: list[Chapter] | None  # None: a main picture
-    angle: str
-    references: list[Image]
-    # The outward look a base picture is drawn for; None: the card has one look.
-    variant: dict | None = None
-
-
-def _drawing(session: SessionDep, entity: Entity, body: LookRequest) -> Drawing:
+def _drawing(session: SessionDep, entity: Entity, body: LookRequest) -> drawing_plan.Drawing:
     project = project_or_404(session, entity.project_id)
-    key = style_key(project)
-    is_look = bool(body.look_label or body.chapter_from_id or body.chapter_to_id)
-    chapters = (
-        chapters_between(project, body.chapter_from_id, body.chapter_to_id) if is_look else None
-    )
-    variant = None
-    if body.variant and not is_look:
-        variant = next((v for v in entity.variants or [] if v.get("key") == body.variant), None)
-        if variant is None:
-            raise HTTPException(404, "variant_not_found")
-    # Each look is a set of its own: views and references come from its pictures only.
-    own = [i for i in entity.images if (i.variant or "") == (body.variant if not is_look else "")]
-    angle = ""
-    if not is_look and entity.kind == KIND_CHARACTER:
-        if body.angle and body.angle not in angles.ANGLES:
-            raise HTTPException(422, "bad_angle")
-        angle = body.angle or angles.next_angle(own if variant else entity.images, key)
-    elif not is_look and body.angle:
-        # A place or object: one of the views the user kept (owner's notes 26.11).
-        if body.angle not in _view_keys(entity):
-            raise HTTPException(422, "bad_angle")
-        angle = body.angle
-    # Every new picture is drawn from the main ones, so the face stays the same;
-    # the very first main picture starts from nothing. The user's samples go first.
-    samples = [session.get(Image, image_id) for image_id in dict.fromkeys(body.reference_ids)]
-    if any(image is None or image.project_id != project.id for image in samples):
-        raise HTTPException(404, "image_not_found")
-    references = [image for image in samples if image is not None]
-    if variant is None:
-        drawn_from = angles.for_drawing(entity.images, key)
-    else:
-        # A new look starts from the face of a look already there (owner's notes 25.11), so
-        # it stays the same person; a thing-like shape is not drawn from a human face.
-        drawn_from = angles.for_drawing(own, key)
-        if not drawn_from and variant.get("shape", "human") == "human":
-            human = {v["key"] for v in entity.variants if v.get("shape", "human") == "human"}
-            others = [i for i in entity.images if i.variant in human and i.angle == "face_front"]
-            drawn_from = angles.for_drawing(others, key)[:1]
-    skipped = set(body.skip_ids)
-    references += [i for i in drawn_from if i not in references and i.id not in skipped]
-    return Drawing(project, chapters, angle, references[: angles.DRAWING_LIMIT], variant)
+    try:
+        return drawing_plan.plan(
+            session,
+            project,
+            entity,
+            angle=body.angle,
+            look_label=body.look_label,
+            chapter_from_id=body.chapter_from_id,
+            chapter_to_id=body.chapter_to_id,
+            variant_key=body.variant,
+            reference_ids=body.reference_ids,
+            skip_ids=body.skip_ids,
+        )
+    except drawing_plan.DrawingRefused as exc:
+        raise HTTPException(422 if exc.code == "bad_angle" else 404, exc.code) from exc
 
 
 @router.post("/entities/{entity_id}/image-prompt")
@@ -381,7 +342,7 @@ def image_prompt(entity_id: str, body: PromptRequest, session: SessionDep) -> Pr
     # as the note, is what the prompt is built on (owner's notes 28.11, item 60).
     view, note = "", body.note
     if entity.kind != KIND_CHARACTER and drawing.chapters is None:
-        view = _framing(entity, drawing.angle) if drawing.angle else note
+        view = drawing_plan.framing(entity, drawing.angle) if drawing.angle else note
         if view:
             view_free, note = False, ""
     try:
@@ -496,7 +457,7 @@ def generate_image(entity_id: str, body: GenerateRequest, session: SessionDep) -
     references = [settings.files_dir / image.path for image in drawing.references]
     prompt = body.prompt.strip()
     if body.add_view and drawing.angle:
-        prompt = f"{_framing(entity, drawing.angle)} {prompt}"
+        prompt = f"{drawing_plan.framing(entity, drawing.angle)} {prompt}"
     try:
         result = model.generate(prompt, references, body.size)
     except ImageGenerationFailed as exc:
@@ -657,19 +618,6 @@ class View(BaseModel):
     key: str = Field(min_length=1, max_length=20)
     label: str = Field(min_length=1, max_length=60)
     framing: str = Field(min_length=1, max_length=400)
-
-
-def _view_keys(entity: Entity | None) -> list[str]:
-    if entity is None or entity.kind == KIND_CHARACTER:
-        return []
-    return [v["key"] for v in entity.views or []]
-
-
-def _framing(entity: Entity, angle: str) -> str:
-    """The camera line put in front of the prompt of one picture of a set."""
-    if angle in angles.ANGLES:
-        return angles.ANGLES[angle]
-    return next((v["framing"] for v in entity.views or [] if v.get("key") == angle), "")
 
 
 @router.get("/entities/{entity_id}/views")
