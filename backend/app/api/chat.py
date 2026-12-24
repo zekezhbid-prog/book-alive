@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db import SessionDep
 from app.llm.calls import ModelNotConfigured, TextModel
+from app.lookups import project_or_404
 from app.models import MODE_WRITER, ChatMessage, ChatThread, Project
 from app.rag import chat, jobs
 
@@ -49,13 +50,6 @@ def _out(message: ChatMessage) -> MessageOut:
         citations=message.citations,
         created_at=message.created_at,
     )
-
-
-def _project(session: SessionDep, project_id: str) -> Project:
-    project = session.get(Project, project_id)
-    if project is None:
-        raise HTTPException(404, "project_not_found")
-    return project
 
 
 def _thread(session: SessionDep, project_id: str, thread_id: str) -> ChatThread:
@@ -111,13 +105,13 @@ def _apply(project: Project, thread: ChatThread, body: ThreadIn) -> None:
 
 @router.get("/projects/{project_id}/chats")
 def threads(project_id: str, session: SessionDep) -> list[ThreadOut]:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     return [_thread_out(project, t) for t in chat.threads(session, project.id)]
 
 
 @router.post("/projects/{project_id}/chats")
 def create_thread(project_id: str, body: ThreadIn, session: SessionDep) -> ThreadOut:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     thread = chat.new_thread(project)
     _apply(project, thread, body)
     session.add(thread)
@@ -127,7 +121,7 @@ def create_thread(project_id: str, body: ThreadIn, session: SessionDep) -> Threa
 
 @router.get("/projects/{project_id}/chats/{thread_id}")
 def get_thread(project_id: str, thread_id: str, session: SessionDep) -> ThreadOut:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     return _thread_out(project, _thread(session, project.id, thread_id))
 
 
@@ -135,7 +129,7 @@ def get_thread(project_id: str, thread_id: str, session: SessionDep) -> ThreadOu
 def update_thread(
     project_id: str, thread_id: str, body: ThreadIn, session: SessionDep
 ) -> ThreadOut:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     thread = _thread(session, project.id, thread_id)
     _apply(project, thread, body)
     session.commit()
@@ -163,7 +157,7 @@ def _model(session: SessionDep, project_id: str) -> TextModel:
 
 @router.post("/projects/{project_id}/chats/{thread_id}/ask")
 def ask(project_id: str, thread_id: str, body: Question, session: SessionDep) -> list[MessageOut]:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     thread = _thread(session, project.id, thread_id)
     model = _model(session, project.id)
     try:
@@ -194,7 +188,7 @@ ModelFactory = Callable[[Session], TextModel]
 def _model_factory(project_id: str, thread_id: str, session: SessionDep) -> ModelFactory:
     """Checked before the stream starts, so these failures still get a proper status code.
     The answer runs with a session of its own, so the model is made there."""
-    _project(session, project_id)
+    project_or_404(session, project_id)
     _thread(session, project_id, thread_id)
     _model(session, project_id)
     return lambda own: TextModel(own, project_id, "chat")
@@ -242,7 +236,7 @@ def suggest(
 ) -> list[MessageOut]:
     """Writer projects only: ideas for what happens next. `question` is the label the
     user sees in the conversation."""
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     if project.mode != MODE_WRITER:
         raise HTTPException(409, "reader_mode_readonly")
     thread = _thread(session, project.id, thread_id)

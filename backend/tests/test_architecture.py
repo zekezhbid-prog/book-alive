@@ -22,3 +22,114 @@ def test_routes_do_not_import_other_routes():
             assert not any(m.startswith("app.api.") for m in modules), (
                 f"{path.name}:{node.lineno} — {modules}"
             )
+
+
+APP = Path(__file__).parents[1] / "app"
+# Modules that reach the network themselves; everything else asks one of them.
+NETWORK = {"llm/registry.py", "images/generate.py", "mail.py"}
+NETWORK_LIBS = (
+    "httpx",
+    "requests",
+    "aiohttp",
+    "urllib.request",
+    "smtplib",
+    "socket",
+    "http.client",
+)
+# Provider SDKs: only the registry builds models (CLAUDE.md, "All model access").
+PROVIDER_SDKS = ("openai", "anthropic", "langchain_openai", "langchain_anthropic", "google")
+# A chat model is built for a call only inside TextModel, so the call lands in the usage
+# journal. The connection check in Settings still builds its own: to be moved under TextModel.
+CHAT_MODEL_CALLERS = {"llm/calls.py", "api/connections.py"}
+
+
+def _modules():
+    for path in sorted(APP.rglob("*.py")):
+        yield path.relative_to(APP).as_posix(), ast.parse(path.read_text(encoding="utf-8"))
+
+
+def _dotted(node: ast.expr) -> str:
+    """`httpx.Client` for the call `httpx.Client(...)`; empty for anything but a dotted name."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    return ".".join([node.id, *reversed(parts)]) if isinstance(node, ast.Name) else ""
+
+
+def _network(module: str) -> bool:
+    return any(module == lib or module.startswith(lib + ".") for lib in NETWORK_LIBS)
+
+
+def test_only_known_modules_reach_the_network():
+    """Others may import a network library for its error types, but call nothing in it."""
+    found = []
+    for name, tree in _modules():
+        if name in NETWORK:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.level == 0:
+                if _network(node.module):
+                    found.append(f"{name}:{node.lineno} from {node.module}")
+            elif isinstance(node, ast.Call) and _network(_dotted(node.func)):
+                found.append(f"{name}:{node.lineno} {_dotted(node.func)}()")
+    assert found == []
+
+
+def test_models_are_built_only_by_the_registry_and_text_model():
+    found = []
+    for name, tree in _modules():
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if node.func.attr == "chat_model" and name not in CHAT_MODEL_CALLERS:
+                    found.append(f"{name}:{node.lineno} chat_model()")
+                continue
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                modules = [node.module]
+            else:
+                continue
+            if name != "llm/registry.py":
+                sdks = [m for m in modules if m.split(".")[0] in PROVIDER_SDKS]
+                found += [f"{name}:{node.lineno} {m}" for m in sdks]
+    assert found == []
+
+
+def _package(module: str) -> str:
+    """`app.scenes.service` -> `app.scenes`; a top-level module is its own package."""
+    return ".".join(module.split(".")[:2])
+
+
+def test_no_private_names_from_other_packages():
+    """A `_name` belongs to its package: other packages import only public names."""
+    found = []
+    for name, tree in _modules():
+        own = _package("app." + name.removesuffix(".py").replace("/", "."))
+        modules = {}  # local name -> module of another package, for `module._name`
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.asname and alias.name.startswith("app."):
+                        modules[alias.asname] = alias.name
+            if not isinstance(node, ast.ImportFrom) or node.level != 0:
+                continue
+            if not node.module.startswith("app"):
+                continue
+            for alias in node.names:
+                modules[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+            if _package(node.module) == own:
+                continue
+            private = [alias.name for alias in node.names if alias.name.startswith("_")]
+            found += [f"{name}:{node.lineno} {node.module}.{p}" for p in private]
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id in modules
+                and node.attr.startswith("_")
+                and not node.attr.startswith("__")
+                and _package(modules[node.value.id]) != own
+            ):
+                found.append(f"{name}:{node.lineno} {modules[node.value.id]}.{node.attr}")
+    assert found == []

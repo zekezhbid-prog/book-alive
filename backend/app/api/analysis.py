@@ -16,6 +16,7 @@ from app.images.styles import style_key
 from app.llm import registry
 from app.llm.calls import ModelNotConfigured, TextModel
 from app.llm.provision import HUBRIS_NAME
+from app.lookups import project_or_404
 from app.models import (
     FACT_PERMANENT,
     FACT_PROFILE,
@@ -186,13 +187,6 @@ class UsageOut(BaseModel):
     balance_problem: str = ""
 
 
-def _project(session: SessionDep, project_id: str) -> Project:
-    project = session.get(Project, project_id)
-    if project is None:
-        raise HTTPException(404, "project_not_found")
-    return project
-
-
 def _kind(kind: str) -> str:
     if kind not in (KIND_CHARACTER, KIND_LOCATION, KIND_ITEM):
         raise HTTPException(422, "bad_kind")
@@ -248,7 +242,7 @@ def _seconds(run: AnalysisRun) -> int | None:
 
 @router.post("/projects/{project_id}/analysis/estimate")
 def estimate(project_id: str, body: RunRequest, session: SessionDep) -> analysis.Estimate:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     try:
         overhead = TextModel(session, project.id, "analysis").request_overhead
     except ModelNotConfigured:
@@ -260,7 +254,7 @@ def estimate(project_id: str, body: RunRequest, session: SessionDep) -> analysis
 
 @router.post("/projects/{project_id}/analysis")
 def start_run(project_id: str, body: RunRequest, session: SessionDep) -> RunOut:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     chapters = _chapters(project, body.chapter_ids)
     if not chapters:
         raise HTTPException(422, "no_chapters_selected")
@@ -417,7 +411,7 @@ def _cover(images: list[Image], current_style: str) -> str:
 
 @router.get("/projects/{project_id}/entities")
 def list_entities(project_id: str, kind: str, session: SessionDep) -> list[EntityBrief]:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     hashes = {c.id: c.content_hash for c in project.chapters}
     rows = session.scalars(
         select(Entity).where(Entity.project_id == project_id, Entity.kind == _kind(kind))
@@ -460,7 +454,7 @@ class ChapterStatus(BaseModel):
 
 @router.get("/projects/{project_id}/analysis/chapters")
 def chapter_status(project_id: str, kind: str, session: SessionDep) -> ChapterStatus:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     stored = {
         row.chapter_id: row
         for row in session.scalars(
@@ -491,7 +485,7 @@ class StaleOut(BaseModel):
 
 @router.get("/projects/{project_id}/stale")
 def stale(project_id: str, kind: str, session: SessionDep) -> StaleOut:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     hashes = {c.id: c.content_hash for c in project.chapters}
     changed: set[str] = set()
     orphaned = 0
@@ -514,7 +508,7 @@ def get_entity(entity_id: str, session: SessionDep) -> EntityOut:
     entity = session.get(Entity, entity_id)
     if entity is None:
         raise HTTPException(404, "entity_not_found")
-    chapters = {c.id: c for c in _project(session, entity.project_id).chapters}
+    chapters = {c.id: c for c in project_or_404(session, entity.project_id).chapters}
 
     def stale(fact) -> bool:
         chapter = chapters.get(fact.chapter_id)

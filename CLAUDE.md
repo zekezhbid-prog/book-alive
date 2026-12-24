@@ -50,6 +50,7 @@ backend/app/
 frontend/src/
   api.ts             typed client
   i18n.tsx           every UI string, Russian and English
+  i18n.by.ts         Belarusian; a key missing there falls back to Russian
   pages/, components/
 data/                runtime, gitignored: PostgreSQL cluster, uploads, secret.key
 _private/, _reference/  gitignored: the owner's test book and the earlier Node prototype
@@ -96,7 +97,8 @@ demo/                a short original story used for demos and end-to-end checks
 - Pictures are never deleted as a side effect, only by the user's own action. Each one
   carries the `style_key` it was made in; only pictures in the project's current style are
   offered as references.
-- Every UI string goes through `i18n.tsx` in both languages. The server returns error
+- Every UI string goes through `i18n.tsx` in Russian and English; Belarusian
+  (`i18n.by.ts`) is added where it exists, otherwise Russian is shown. The server returns error
   codes (`reader_mode_readonly`), the frontend translates them.
 - Book text and anything from `_private/` never goes into the repository.
 - The hosted pool is tiny (4 connections). Never touch the database on the event loop

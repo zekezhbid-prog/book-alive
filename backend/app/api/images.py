@@ -1,6 +1,3 @@
-import io
-import json
-import zipfile
 from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Annotated, Literal
@@ -11,7 +8,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
-from app.analysis.entities import merge_by_hand, norm
+from app.analysis import card_file
 from app.config import settings
 from app.db import SessionDep
 from app.image_output import ImageOut, file_url, image_out
@@ -35,12 +32,9 @@ from app.images.reference_sort import SortResult, ask_model, decide
 from app.images.style_check import StyleVerdict, check_style
 from app.images.styles import CUSTOM, PRESETS, style_key, style_prompt
 from app.llm.calls import ModelNotConfigured, TextModel
+from app.lookups import project_or_404
 from app.models import (
-    FACT_PERMANENT,
-    FACT_PROFILE,
     KIND_CHARACTER,
-    KIND_ITEM,
-    KIND_LOCATION,
     Chapter,
     Entity,
     Image,
@@ -117,13 +111,6 @@ class EntityCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
 
 
-def _project(session: SessionDep, project_id: str) -> Project:
-    project = session.get(Project, project_id)
-    if project is None:
-        raise HTTPException(404, "project_not_found")
-    return project
-
-
 def _entity(session: SessionDep, entity_id: str) -> Entity:
     entity = session.get(Entity, entity_id)
     if entity is None:
@@ -158,7 +145,7 @@ class StyleSamples(BaseModel):
 def set_style_samples(project_id: str, body: StyleSamples, session: SessionDep) -> StyleSamples:
     """Pictures of one's own style, put on the paperclip of the style's field (owner's notes
     30.11, item 116); they go with every drawing while that style is chosen."""
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     ids = list(dict.fromkeys(body.image_ids))
     for image_id in ids:
         image = session.get(Image, image_id)
@@ -171,7 +158,7 @@ def set_style_samples(project_id: str, body: StyleSamples, session: SessionDep) 
 
 @router.put("/projects/{project_id}/style")
 def set_style(project_id: str, body: StyleBody, session: SessionDep) -> StyleBody:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     if body.style_id not in (*PRESETS, CUSTOM, ""):
         raise HTTPException(422, "bad_style")
     if body.style_id == CUSTOM and not body.style_text.strip():
@@ -193,7 +180,7 @@ def set_style(project_id: str, body: StyleBody, session: SessionDep) -> StyleBod
 @router.get("/projects/{project_id}/images")
 def list_images(project_id: str, session: SessionDep, entity_id: str = "") -> list[ImageOut]:
     """Pictures of one card, or the project's general references when no card is given."""
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     query = select(Image).where(Image.project_id == project_id).order_by(Image.created_at)
     if entity_id:
         query = query.where(Image.entity_id == entity_id)
@@ -209,7 +196,7 @@ def upload_images(
     files: list[UploadFile],
     entity_id: Annotated[str, Form()] = "",
 ) -> list[ImageOut]:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     entity = _entity(session, entity_id) if entity_id else None
     if entity is not None and entity.project_id != project.id:
         raise HTTPException(422, "bad_entity")
@@ -243,7 +230,7 @@ def upload_images(
 def style_check(project_id: str, session: SessionDep, file: UploadFile) -> StyleVerdict:
     """Before a picture is put in as it is: the text model looks at it and says whether it is
     in the project style. Without a chosen style there is nothing to compare with."""
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     style = style_prompt(project)
     if not style:
         return StyleVerdict(matches=True)
@@ -272,7 +259,7 @@ def sort_references(entity_id: str, session: SessionDep, files: list[UploadFile]
     at all of them at once. Nothing is stored here; the browser puts the placed ones in and
     sends the rest as references."""
     entity = _entity(session, entity_id)
-    project = _project(session, entity.project_id)
+    project = project_or_404(session, entity.project_id)
     if not 1 <= len(files) <= MAX_SORTED:
         raise HTTPException(422, "too_many_references")
     pictures = []
@@ -310,7 +297,7 @@ def image_file(image_id: str, session: SessionDep) -> FileResponse:
 @router.patch("/images/{image_id}")
 def update_image(image_id: str, patch: store.ImagePatch, session: SessionDep) -> ImageOut:
     image = _image(session, image_id)
-    project = _project(session, image.project_id)
+    project = project_or_404(session, image.project_id)
     if patch.angle is not None:
         entity = session.get(Entity, image.entity_id) if image.entity_id else None
         if patch.angle not in ("", *angles.ANGLES, *_view_keys(entity)):
@@ -340,7 +327,7 @@ class Drawing:
 
 
 def _drawing(session: SessionDep, entity: Entity, body: LookRequest) -> Drawing:
-    project = _project(session, entity.project_id)
+    project = project_or_404(session, entity.project_id)
     key = style_key(project)
     is_look = bool(body.look_label or body.chapter_from_id or body.chapter_to_id)
     chapters = (
@@ -465,8 +452,7 @@ def translate_project_prompt(
 ) -> TextOut:
     """Any prompt of the book in another language, on a press of the language switch in a
     dialogue (owner's notes 29.11, item 75): a scene's video prompt, a picture's prompt."""
-    if session.get(Project, project_id) is None:
-        raise HTTPException(404, "project_not_found")
+    project_or_404(session, project_id)
     try:
         model = TextModel(session, project_id, "prompts")
     except ModelNotConfigured as exc:
@@ -578,7 +564,7 @@ def redo_image(image_id: str, body: RedoRequest, session: SessionDep) -> ImageOu
     prompt, remark = body.prompt.strip(), body.remark.strip()
     if bool(prompt) == bool(remark):
         raise HTTPException(422, "redo_prompt_or_remark")
-    project = _project(session, image.project_id)
+    project = project_or_404(session, image.project_id)
     if not style_prompt(project):
         raise HTTPException(409, "style_not_chosen")
     try:
@@ -773,102 +759,34 @@ def add_ref_chat(entity_id: str, body: list[RefLine], session: SessionDep) -> li
     return _ref_chat(session, entity)
 
 
-# ---------- cards made by hand ----------
+# ---------- cards made by hand, and a card carried from one project to another ----------
+
+MAX_CARD_FILE = 200 * 1024 * 1024
 
 
 @router.post("/projects/{project_id}/entities")
 def create_entity(project_id: str, body: EntityCreate, session: SessionDep) -> dict:
-    """An empty card for someone the search has not reached yet, so references can be
-    attached now. A later search adds facts to it by name."""
-    project = _project(session, project_id)
-    if body.kind not in (KIND_CHARACTER, KIND_LOCATION, KIND_ITEM):
-        raise HTTPException(422, "bad_kind")
-    name = body.name.strip()
-    for existing in session.scalars(
-        select(Entity).where(Entity.project_id == project.id, Entity.kind == body.kind)
-    ):
-        if norm(name) in {norm(existing.name), *map(norm, existing.aliases)}:
-            return {"id": existing.id}
-    entity = Entity(project_id=project.id, kind=body.kind, name=name, aliases=[], standalone=True)
-    session.add(entity)
+    project = project_or_404(session, project_id)
+    try:
+        entity = card_file.create_empty(session, project, body.kind, body.name)
+    except card_file.CardFileError as exc:
+        raise HTTPException(422, exc.code) from exc
     session.commit()
     return {"id": entity.id}
 
 
-# ---------- a card carried from one project to another ----------
-
-CARD_FORMAT = "lorebook-card"
-MAX_CARD_FILE = 200 * 1024 * 1024
-MAX_CARD_IMAGES = 100
-DESCRIPTION_LIMIT = 6000
-
-
 @router.get("/entities/{entity_id}/export")
 def export_entity(entity_id: str, session: SessionDep) -> Response:
-    """One card as a zip: card.json with its texts and facts, and its pictures beside it.
-    Chapters are named by title, since their ids mean nothing in another project."""
     entity = _entity(session, entity_id)
-    project = _project(session, entity.project_id)
-    titles = {c.id: c.title for c in project.chapters}
-    positions = {c.id: c.position for c in project.chapters}
-    facts = sorted(entity.facts, key=lambda f: positions.get(f.chapter_id, len(positions)))
-    buffer = io.BytesIO()
-    pictures = []
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        for n, image in enumerate(entity.images, 1):
-            source = settings.files_dir / image.path
-            if not source.is_file():
-                continue
-            name = f"images/{n}{store.EXTENSIONS.get(image.mime, '')}"
-            archive.writestr(name, source.read_bytes())
-            pictures.append(
-                {
-                    "file": name,
-                    "origin": image.origin,
-                    "style_key": image.style_key,
-                    "is_main": image.is_main,
-                    "angle": image.angle,
-                    "look_label": image.look_label,
-                    "prompt": image.prompt,
-                }
-            )
-        card = {
-            "format": CARD_FORMAT,
-            "version": 1,
-            "kind": entity.kind,
-            "name": entity.name,
-            "aliases": entity.aliases,
-            "description": entity.description,
-            "summary": entity.summary,
-            "appearance": entity.appearance,
-            "appearance_own": entity.appearance_own,
-            "temper": entity.temper,
-            "facts": [
-                {
-                    "category": f.category,
-                    "text": f.text,
-                    "quote": f.quote,
-                    "chapter": titles.get(f.chapter_id, ""),
-                }
-                for f in facts
-                if f.text.strip()
-            ],
-            "images": pictures,
-        }
-        archive.writestr("card.json", json.dumps(card, ensure_ascii=False, indent=2))
+    data = card_file.export_card(project_or_404(session, entity.project_id), entity)
     disposition = "attachment; filename=\"card.zip\"; filename*=UTF-8''" + quote(
         f"{entity.name}.zip"
     )
     return Response(
-        buffer.getvalue(),
+        data,
         media_type="application/zip",
         headers={"Content-Disposition": disposition},
     )
-
-
-def _text(card: dict, key: str) -> str:
-    value = card.get(key, "")
-    return value.strip() if isinstance(value, str) else ""
 
 
 @router.post("/projects/{project_id}/entities/import")
@@ -878,106 +796,13 @@ def import_entity(
     file: UploadFile,
     kind: Annotated[str, Form()] = "",
 ) -> dict:
-    """A card from a file made by the export. Facts were read from another book's chapters,
-    so the lasting ones go into the author's description, which later searches keep. A card
-    of the same name here takes the new one in."""
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     data = file.file.read(MAX_CARD_FILE + 1)
     if len(data) > MAX_CARD_FILE:
         raise HTTPException(413, "file_too_large")
     try:
-        archive = zipfile.ZipFile(io.BytesIO(data))
-        card = json.loads(archive.read("card.json"))
-    except (zipfile.BadZipFile, KeyError, ValueError) as exc:
-        raise HTTPException(422, "not_a_card_file") from exc
-    if not isinstance(card, dict) or card.get("format") != CARD_FORMAT:
-        raise HTTPException(422, "not_a_card_file")
-    kind = kind or str(card.get("kind", ""))
-    if kind not in (KIND_CHARACTER, KIND_LOCATION, KIND_ITEM):
-        raise HTTPException(422, "bad_kind")
-    name = _text(card, "name")[:200]
-    if not name:
-        raise HTTPException(422, "not_a_card_file")
-    aliases = list(
-        dict.fromkeys(
-            a.strip()[:200]
-            for a in card.get("aliases") or []
-            if isinstance(a, str) and a.strip() and norm(a) != norm(name)
-        )
-    )
-
-    description = _text(card, "description") or _text(card, "summary")
-    lasting: list[str] = []
-    for fact in card.get("facts") or []:
-        if not isinstance(fact, dict) or fact.get("category") not in (FACT_PROFILE, FACT_PERMANENT):
-            continue
-        text = _text(fact, "text")
-        if text and text not in lasting and text not in description:
-            lasting.append(text)
-    if lasting:
-        listed = "\n".join(f"— {t}" for t in lasting)
-        description = f"{description}\n\n{listed}" if description else listed
-    entity = Entity(
-        project_id=project.id,
-        kind=kind,
-        name=name,
-        aliases=aliases,
-        pinned_names=aliases,
-        standalone=True,
-        description=description[:DESCRIPTION_LIMIT],
-        summary=_text(card, "summary"),
-        appearance=_text(card, "appearance"),
-        appearance_own=_text(card, "appearance_own"),
-        temper=_text(card, "temper"),
-    )
-    session.add(entity)
-    session.flush()
-
-    for picture in (card.get("images") or [])[:MAX_CARD_IMAGES]:
-        if not isinstance(picture, dict) or not isinstance(picture.get("file"), str):
-            continue
-        try:
-            info = archive.getinfo(picture["file"])
-        except KeyError:
-            continue
-        if info.file_size > store.MAX_IMAGE_BYTES:
-            continue
-        content = archive.read(info)
-        mime = store.sniff(content)
-        if mime is None:
-            continue
-        angle = _text(picture, "angle")
-        store.add(
-            session,
-            project,
-            content,
-            mime,
-            entity_id=entity.id,
-            origin="generated" if picture.get("origin") == "generated" else "upload",
-            style_key=_text(picture, "style_key")[:40],
-            is_main=bool(picture.get("is_main")),
-            angle=angle if angle in angles.ANGLES else "",
-            look_label=_text(picture, "look_label")[:200],
-            prompt=_text(picture, "prompt"),
-            filename=PurePath(info.filename).name[:300],
-        )
-    session.flush()
-
-    for existing in session.scalars(
-        select(Entity).where(
-            Entity.project_id == project.id, Entity.kind == kind, Entity.id != entity.id
-        )
-    ):
-        if norm(name) in {norm(existing.name), *map(norm, existing.aliases)}:
-            fill = {
-                key: getattr(entity, key)
-                for key in ("description", "summary", "appearance", "appearance_own", "temper")
-                if not getattr(existing, key).strip()
-            }
-            merge_by_hand(session, existing, entity)
-            for key, value in fill.items():
-                setattr(existing, key, value)
-            session.commit()
-            return {"id": existing.id}
+        entity = card_file.import_card(session, project, data, kind)
+    except card_file.CardFileError as exc:
+        raise HTTPException(422, exc.code) from exc
     session.commit()
     return {"id": entity.id}

@@ -174,7 +174,7 @@ export function SceneDialog({ projectId, scene, aiReady, hasStyle, onChange, onA
   const [attached, setAttached] = useState<RefItem[]>([])
   const drawing = useDrawing(hasStyle)
   const { canDraw, value: drawModel } = drawing
-  const attach =async (file: File | undefined) => {
+  const attach = async (file: File | undefined) => {
     if (clip.current) clip.current.value = ''
     if (!file) return
     setError('')

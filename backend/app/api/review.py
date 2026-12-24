@@ -7,7 +7,8 @@ from sqlalchemy import select
 
 from app.db import SessionDep
 from app.llm.calls import BadModelOutput, ModelNotConfigured, TextModel
-from app.models import MODE_WRITER, BetaReview, Chapter, Project, ReviewRun, text_hash
+from app.lookups import project_or_404
+from app.models import MODE_WRITER, BetaReview, Chapter, Project, ReviewRun
 from app.review import beta, checks, continuity, service, stats, typography
 from app.services import versions
 
@@ -57,9 +58,7 @@ class FixOut(BaseModel):
 
 
 def _writer_project(session, project_id: str) -> Project:
-    project = session.get(Project, project_id)
-    if project is None:
-        raise HTTPException(404, "project_not_found")
+    project = project_or_404(session, project_id)
     if project.mode != MODE_WRITER:
         raise HTTPException(409, "reader_mode_readonly")
     return project
@@ -143,8 +142,7 @@ def fix(project_id: str, body: FixRequest, session: SessionDep) -> FixOut:
     if versions.changes_since(project, versions.current_version(session, project)).dirty:
         saved = versions.commit(session, project, FIX_LABEL).number
     for chapter in changed:
-        chapter.text = fixed[chapter.id]
-        chapter.content_hash = text_hash(chapter.text)
+        chapter.set_text(fixed[chapter.id])
     session.commit()
     return FixOut(changed=[c.id for c in changed], version=saved)
 

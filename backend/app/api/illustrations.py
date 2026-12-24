@@ -13,6 +13,7 @@ from app.images import angles, store
 from app.images.generate import SIZES, ImageGenerationFailed, ImageModel, ImageModelNotConfigured
 from app.images.styles import style_key, style_prompt
 from app.llm.calls import BadModelOutput, ModelNotConfigured, TextModel
+from app.lookups import project_or_404
 from app.models import Chapter, Illustration, Image, Project
 
 router = APIRouter(prefix="/api", tags=["illustrations"])
@@ -180,8 +181,7 @@ def list_illustrations(project_id: str, session: SessionDep) -> list[Illustratio
 @router.post("/projects/{project_id}/illustrations")
 def create_illustration(project_id: str, session: SessionDep) -> IllustrationOut:
     """Cards are only ever added by the user's own press."""
-    if session.get(Project, project_id) is None:
-        raise HTTPException(404, "project_not_found")
+    project_or_404(session, project_id)
     item = Illustration(project_id=project_id, messages=[])
     session.add(item)
     session.commit()

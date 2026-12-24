@@ -11,12 +11,12 @@
 
 | Модуль | Где | Что делает | Вход (контракт) | Данные, которыми владеет |
 |---|---|---|---|---|
-| Веб | `api/`, `main.py`, `image_output.py`, `slowlog.py` | разбор запроса, ответ, коды ошибок; журнал медленных запросов с состоянием пула | REST `/api` | Project, Illustration, ReviewRun |
+| Веб | `api/`, `main.py`, `image_output.py`, `lookups.py`, `slowlog.py` | разбор запроса, ответ, коды ошибок, поиск проекта с 404; журнал медленных запросов с состоянием пула | REST `/api` | Project, Illustration, ReviewRun |
 | Голос | `voice.py`, `api/voice.py` | речь → текст локальной моделью Whisper | `transcribe` | файлы модели в `data/whisper` |
 | Вход в аккаунт | `auth.py`, `mail.py` | регистрация, сброс пароля, доступ | проверка на каждом запросе | User, PasswordReset |
 | Импорт | `importing/` | файл → главы, без ИИ | `chapters`, `extract`, `private` | - |
 | Версии книги | `services/versions.py` | коммиты и откат всей книги | функции модуля | ChapterRevision, BookVersion, VersionChapter |
-| Анализ | `analysis/` | поиск персонажей и мест | `runner`, `entities`, `card`, `card_rules` | Entity, EntityFact, ChapterExtraction, AnalysisRun |
+| Анализ | `analysis/` | поиск персонажей и мест; пустая карточка, перенос карточки файлом | `runner`, `entities`, `card`, `card_rules`, `card_file` | Entity, EntityFact, ChapterExtraction, AnalysisRun |
 | Сцены | `scenes/` | сцены, эпизоды, видеопромпты, архив | `service`, `splitting`, `export`, `archive` | Scene, Episode, SceneSplit |
 | Проверки | `review/` | проверки текста, бета-читатель, статистика, типографика | `service`, `beta`, `continuity`, `stats`, `typography` | BetaReview |
 | Чат | `rag/` | локальные эмбеддинги, индекс, поиск, агент LangGraph, ответы с цитатами | `index`, `chat`, `jobs` | Chunk, ChatThread, ChatMessage |
@@ -32,7 +32,24 @@
 - Анализ переносит картинки при объединении карточек через `images/store.move_to_card`. Общий формат HTTP-ответов галереи и сцен хранится в `image_output.py`.
 - Для проекта допускается один активный поиск (`uq_analysis_runs_one_running`, миграция 0039). При глубоком поиске `analysis/deep` передаёт проверку отмены в `analysis/entities`. Облик и характер обрабатываются пакетами по свободным местам `llm/parallel`. Перед следующим пакетом сохраняются ответы и проверяется отмена в потоке владельца сессии.
 - В окнах карточек, картинок, галереи и сцен `components/useDrawing.ts` проверяет стиль, подключение и модель через `api.settings`. Из одного ответа строятся подсказка `DrawNotice` и выбор модели `Composer → DrawModelSelect`. Выбор в диалоге действует только в нём. До подтверждения настроек рисование заблокировано.
-- Из чужого модуля брать только имена без подчёркивания (план: сейчас нарушено).
+- Из чужого пакета брать только имена без подчёркивания; проверяет `tests/test_architecture.py`.
+  Внутри пакета между соседними файлами пока нарушено (см. «Известные отступления», 3).
+- В сеть ходят только `llm/registry`, `images/generate`, `mail`; SDK провайдера импортирует
+  только `llm/registry`; модель для вызова строит только `TextModel` (исключение - проверка
+  подключения, см. ниже). Это тоже проверяет `tests/test_architecture.py`.
+
+## Как приложение работает при запуске
+- Один процесс: `uvicorn` без `--workers` (`Dockerfile`), один контейнер. Фоновая работа -
+  потоки этого же процесса: поиск карточек (`analysis/runner`), ответы чата (`rag/jobs`),
+  сторож медленных запросов (`slowlog`). Часть состояния живёт только в памяти процесса:
+  идущие ответы чата (`rag/jobs._jobs`), счётчики неудачных входов (`auth._failures`).
+  Второй процесс или вторая копия контейнера их не увидит: перед масштабированием это
+  нужно перенести в базу.
+- Пул соединений к базе: на хостинге (`DB_SCHEMA` задан) - `DB_POOL_SIZE` соединений
+  (4 в `docker-compose.coolify.yml`, по умолчанию 5), без переполнения, ожидание свободного
+  не дольше `DB_POOL_TIMEOUT` (10 с), потом ошибка. Со встроенной PostgreSQL пул
+  SQLAlchemy по умолчанию. Правила работы с маленьким пулом - в `CLAUDE.md`; кто держит
+  соединение дольше 3 с, пишет в журнал `db.py`.
 
 ## Запрещено
 - Создавать текстовую модель или вызывать SDK провайдера вне `llm/`.
@@ -48,4 +65,4 @@
 4. Большие `Entities.tsx`, `Scenes.tsx`, `ReferenceChat.tsx`.
 5. Типы API дублируются вручную в `api.ts`.
 - Найдены 24.12.2026: проверка подключения (`api/connections.py`) зовёт модель мимо `TextModel`, вызов не попадает в журнал расхода; `api/scenes.py`, `api/images.py`, `api/analysis.py` по 800-1000 строк, предметная работа в маршрутах.
-- Мелочи: `_project()` повторён в нескольких файлах `api/`; `images/generate.py` ходит к провайдеру своим `httpx`, мимо `llm/registry.py`, и сам пишет `UsageEvent`; `Entity` пишет и `api/images.py` (импорт карточки и пустая карточка), `ChapterExtraction` - и `review/continuity.py`, `Chapter` - `api/projects.py` и `services/versions.py`.
+- Мелочи: `images/generate.py` ходит к провайдеру своим `httpx`, мимо `llm/registry.py`, и сам пишет `UsageEvent`; `ChapterExtraction` - и `review/continuity.py`, `Chapter` - `api/projects.py` и `services/versions.py`.

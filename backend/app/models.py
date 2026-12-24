@@ -100,6 +100,11 @@ class Chapter(Base):
 
     project: Mapped[Project] = relationship(back_populates="chapters")
 
+    def set_text(self, text: str) -> None:
+        """Change the text and its hash together, so derived data sees the change as stale."""
+        self.text = text
+        self.content_hash = text_hash(text)
+
 
 class ChapterRevision(Base):
     """Immutable chapter text, stored once per distinct content."""

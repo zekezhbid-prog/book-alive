@@ -14,6 +14,7 @@ from app.db import SessionDep
 from app.importing.chapters import detect_chapters
 from app.importing.extract import UnsupportedBook, extract
 from app.importing.private import split_off_personal
+from app.lookups import project_or_404
 from app.models import (
     MODE_READER,
     MODE_WRITER,
@@ -132,13 +133,6 @@ class SearchHit(BaseModel):
 # ---------- helpers ----------
 
 
-def _project(session: Session, project_id: str) -> Project:
-    project = session.get(Project, project_id)
-    if project is None:
-        raise HTTPException(404, "project_not_found")
-    return project
-
-
 def _chapter(session: Session, chapter_id: str) -> Chapter:
     chapter = session.get(Chapter, chapter_id)
     if chapter is None:
@@ -152,9 +146,7 @@ def _writer_only(project: Project) -> None:
 
 
 def _set_text(chapter: Chapter, text: str) -> None:
-    text = re.sub(r"\n{3,}", "\n\n", text.replace("\r\n", "\n")).strip()
-    chapter.text = text
-    chapter.content_hash = text_hash(text)
+    chapter.set_text(re.sub(r"\n{3,}", "\n\n", text.replace("\r\n", "\n")).strip())
 
 
 def _title(value: str) -> str:
@@ -315,12 +307,12 @@ def create_project(
 
 @router.get("/projects/{project_id}")
 def get_project(project_id: str, session: SessionDep) -> ProjectOut:
-    return _project_out(session, _project(session, project_id))
+    return _project_out(session, project_or_404(session, project_id))
 
 
 @router.patch("/projects/{project_id}")
 def update_project(project_id: str, patch: ProjectPatch, session: SessionDep) -> ProjectOut:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     if patch.title is not None and patch.title.strip():
         project.title = _title(patch.title)
     if patch.author is not None:
@@ -331,7 +323,7 @@ def update_project(project_id: str, patch: ProjectPatch, session: SessionDep) ->
 
 @router.delete("/projects/{project_id}", status_code=204)
 def delete_project(project_id: str, session: SessionDep) -> None:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     session.delete(project)
     session.commit()
     shutil.rmtree(settings.files_dir / project_id, ignore_errors=True)
@@ -339,7 +331,7 @@ def delete_project(project_id: str, session: SessionDep) -> None:
 
 @router.get("/projects/{project_id}/search")
 def search(project_id: str, q: str, session: SessionDep) -> list[SearchHit]:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     needle = q.strip().casefold()
     if len(needle) < 2:
         return []
@@ -387,7 +379,7 @@ def update_chapter(chapter_id: str, patch: ChapterPatch, session: SessionDep) ->
 
 @router.post("/projects/{project_id}/chapters")
 def create_chapter(project_id: str, body: ChapterCreate, session: SessionDep) -> ChapterFull:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     _writer_only(project)
     ordered = _ordered(project)
     index = len(ordered)
@@ -449,7 +441,7 @@ def split_chapter(chapter_id: str, body: SplitRequest, session: SessionDep) -> l
 
 @router.post("/projects/{project_id}/reorder")
 def reorder(project_id: str, body: ReorderRequest, session: SessionDep) -> ProjectOut:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     _writer_only(project)
     by_id = {c.id: c for c in project.chapters}
     if set(body.chapter_ids) != set(by_id) or len(body.chapter_ids) != len(by_id):
@@ -464,7 +456,7 @@ def reorder(project_id: str, body: ReorderRequest, session: SessionDep) -> Proje
 
 @router.get("/projects/{project_id}/versions")
 def list_versions(project_id: str, session: SessionDep) -> list[VersionOut]:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     return [_version_out(v) for v in reversed(project.versions)]
 
 
@@ -478,13 +470,13 @@ class HistoryOut(BaseModel):
 @router.get("/projects/{project_id}/versions/history")
 def version_history(project_id: str, session: SessionDep) -> list[HistoryOut]:
     """What was done with versions, newest first (owner's notes 05.12, item 165)."""
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     return [HistoryOut(**h) for h in reversed(versions.history(project))]
 
 
 @router.post("/projects/{project_id}/versions")
 def commit_version(project_id: str, body: CommitRequest, session: SessionDep) -> ProjectOut:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     _writer_only(project)
     if not versions.changes_since(project, versions.current_version(session, project)).dirty:
         raise HTTPException(409, "nothing_to_commit")
@@ -495,7 +487,7 @@ def commit_version(project_id: str, body: CommitRequest, session: SessionDep) ->
 
 @router.post("/projects/{project_id}/versions/{version_id}/rollback")
 def rollback_version(project_id: str, version_id: str, session: SessionDep) -> ProjectOut:
-    project = _project(session, project_id)
+    project = project_or_404(session, project_id)
     _writer_only(project)
     version = session.get(BookVersion, version_id)
     if version is None or version.project_id != project.id:
