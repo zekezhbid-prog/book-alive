@@ -19,6 +19,7 @@ from sqlalchemy import Integer, delete, desc, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Chapter, Chunk, Project
+from app.names import word_stem
 from app.rag.embeddings import get_embeddings
 
 CHUNK_CHARS = 600
@@ -176,11 +177,7 @@ def _name_stems(query: str) -> list[str]:
     three letters ("Ян") is kept whole; whether it is a name at all, and not "Кто" at the
     start of a question, `mentions` checks against the book."""
     words = {w for w in re.findall(r"\w+", query) if len(w) >= 3 and w[0].isupper()}
-    return sorted({w.casefold()[: len(w) - _cut(w)] for w in words})
-
-
-def _cut(word: str) -> int:
-    return 0 if len(word) <= 3 else 1 if len(word) <= 5 else 2
+    return sorted({word_stem(w.casefold()) for w in words})
 
 
 # Before a name inside a sentence: a word or a comma, then spaces ("ваявода Ян").
@@ -188,7 +185,7 @@ INSIDE_SENTENCE = r"[\w,;:]\s+$"
 NAME_SAMPLE = 60
 
 
-def _used_as_name(session: Session, scope: list, stem: str) -> bool:
+def used_as_name(session: Session, scope: list, stem: str) -> bool:
     """True when the book writes the stem with a capital inside a sentence somewhere: a
     name, not a word that is capitalised only where a sentence starts."""
     word = stem[:1].upper() + stem[1:]
@@ -217,7 +214,7 @@ def mentions(
     if chapter_ids:
         in_scope.append(Chunk.chapter_id.in_(chapter_ids))
     short = {w.casefold() for w in re.findall(r"\w+", query) if len(w) == 3}
-    names = [n for n in _name_stems(query) if n not in short or _used_as_name(session, in_scope, n)]
+    names = [n for n in _name_stems(query) if n not in short or used_as_name(session, in_scope, n)]
     if not names:
         return []
     others = [s for s in _stems(query) if not any(s.startswith(n) for n in names)]

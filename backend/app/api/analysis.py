@@ -3,11 +3,10 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, object_session
 
 from app.analysis import card as card_rebuild
-from app.analysis import card_rules, deep, prompts, runner
+from app.analysis import card_rules, runner, status
 from app.analysis import entities as analysis
 from app.db import SessionDep
 from app.image_output import file_url
@@ -22,11 +21,9 @@ from app.models import (
     KIND_CHARACTER,
     KIND_ITEM,
     KIND_LOCATION,
-    ONE_RUNNING_RUN,
     RUN_RUNNING,
     AnalysisRun,
     Chapter,
-    ChapterExtraction,
     Entity,
     Image,
     Project,
@@ -231,13 +228,7 @@ def start_run(project_id: str, body: RunRequest, session: SessionDep) -> RunOut:
     except ModelNotConfigured as exc:
         raise HTTPException(409, str(exc)) from exc
     kind = _kind(body.kind)
-    # Cards found from nothing (no cards yet, or from scratch) get the deep search over
-    # the chosen chapters (the whole book, or a part for a trial); adding chapters to cards
-    # that exist is the ordinary search.
-    has_cards = session.scalars(
-        select(Entity.id).where(Entity.project_id == project.id, Entity.kind == kind).limit(1)
-    ).first()
-    mode = deep.MODE_DEEP if body.fresh or not has_cards else ""
+    mode = runner.search_mode(session, project.id, kind, body.fresh)
     if body.fresh:
         analysis.start_fresh(session, project.id, chapters, kind)
     run = AnalysisRun(
@@ -248,17 +239,11 @@ def start_run(project_id: str, body: RunRequest, session: SessionDep) -> RunOut:
 
 
 def _start(session: Session, run: AnalysisRun) -> None:
-    """Write the run with whatever was prepared for it and start it. A run that has
-    started meanwhile (a double click) wins: this one and its preparation are undone."""
-    session.add(run)
+    """`runner.launch` with a double click answered by 409."""
     try:
-        session.commit()
-    except IntegrityError as exc:
-        session.rollback()
-        if ONE_RUNNING_RUN not in str(exc.orig):
-            raise
+        runner.launch(session, run)
+    except runner.AlreadyRunning as exc:
         raise HTTPException(409, "analysis_already_running") from exc
-    runner.start(run.id)
 
 
 class ImproveOut(BaseModel):
@@ -332,12 +317,7 @@ def rebuild_entity(entity_id: str, body: RebuildRequest, session: SessionDep) ->
 
 @router.get("/projects/{project_id}/analysis")
 def latest_run(project_id: str, kind: str, session: SessionDep) -> RunOut | None:
-    run = session.scalars(
-        select(AnalysisRun)
-        .where(AnalysisRun.project_id == project_id, AnalysisRun.kind == _kind(kind))
-        .order_by(AnalysisRun.created_at.desc())
-        .limit(1)
-    ).first()
+    run = runner.latest(session, project_id, _kind(kind))
     return _run_out(run) if run else None
 
 
@@ -346,9 +326,7 @@ def cancel_run(run_id: str, session: SessionDep) -> RunOut:
     run = session.get(AnalysisRun, run_id)
     if run is None:
         raise HTTPException(404, "run_not_found")
-    # The worker stops after the chapter it is reading.
-    run.cancel_requested = True
-    session.commit()
+    runner.cancel(session, run)
     return _run_out(run)
 
 
@@ -420,25 +398,7 @@ class ChapterStatus(BaseModel):
 @router.get("/projects/{project_id}/analysis/chapters")
 def chapter_status(project_id: str, kind: str, session: SessionDep) -> ChapterStatus:
     project = project_or_404(session, project_id)
-    stored = {
-        row.chapter_id: row
-        for row in session.scalars(
-            select(ChapterExtraction).where(
-                ChapterExtraction.project_id == project.id,
-                ChapterExtraction.kind == _kind(kind),
-            )
-        )
-    }
-    read, changed = [], []
-    for chapter in project.chapters:
-        row = stored.get(chapter.id)
-        if row is None:
-            continue
-        if row.chapter_hash != chapter.content_hash:
-            changed.append(chapter.id)
-        elif row.payload.get("version") == prompts.prompt_version(kind):
-            read.append(chapter.id)
-    return ChapterStatus(read=read, changed=changed)
+    return ChapterStatus(**status.reading(session, project, _kind(kind))._asdict())
 
 
 class StaleOut(BaseModel):
@@ -451,21 +411,7 @@ class StaleOut(BaseModel):
 @router.get("/projects/{project_id}/stale")
 def stale(project_id: str, kind: str, session: SessionDep) -> StaleOut:
     project = project_or_404(session, project_id)
-    hashes = {c.id: c.content_hash for c in project.chapters}
-    changed: set[str] = set()
-    orphaned = 0
-    for entity in session.scalars(
-        select(Entity).where(Entity.project_id == project_id, Entity.kind == _kind(kind))
-    ):
-        for fact in entity.facts:
-            if fact.chapter_id not in hashes:
-                orphaned += 1
-            elif hashes[fact.chapter_id] != fact.chapter_hash:
-                changed.add(fact.chapter_id)
-    ordered = sorted(
-        changed, key=lambda cid: next(c.position for c in project.chapters if c.id == cid)
-    )
-    return StaleOut(chapter_ids=ordered, orphaned_facts=orphaned)
+    return StaleOut(**status.stale(session, project, _kind(kind))._asdict())
 
 
 @router.get("/entities/{entity_id}")
@@ -608,32 +554,13 @@ class MoveRequest(BaseModel):
 
 @router.post("/entities/{entity_id}/move")
 def move_entity(entity_id: str, body: MoveRequest, session: SessionDep) -> EntityOut:
-    """The user says a card is of another kind (a sword found among the places). It keeps
-    its facts and pictures; a card of that kind with the same name takes it in instead."""
+    """The user says a card is of another kind (a sword found among the places)."""
     entity = session.get(Entity, entity_id)
     if entity is None:
         raise HTTPException(404, "entity_not_found")
-    kind = _kind(body.kind)
-    if kind == entity.kind:
-        return get_entity(entity.id, session)
-    names = {analysis.norm(n) for n in (entity.name, *entity.aliases)}
-    namesake = next(
-        (
-            e
-            for e in session.scalars(
-                select(Entity).where(Entity.project_id == entity.project_id, Entity.kind == kind)
-            )
-            if names & {analysis.norm(n) for n in (e.name, *e.aliases)}
-        ),
-        None,
-    )
-    if namesake is not None:
-        analysis.merge_by_hand(session, namesake, entity)
-        session.commit()
-        return get_entity(namesake.id, session)
-    entity.kind = kind
+    kept = card_rules.move_to_kind(session, entity, _kind(body.kind))
     session.commit()
-    return get_entity(entity.id, session)
+    return get_entity(kept.id, session)
 
 
 @router.post("/entities/{entity_id}/split")

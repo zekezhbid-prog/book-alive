@@ -14,7 +14,7 @@ from app.db import SessionDep
 from app.importing.chapters import detect_chapters
 from app.importing.extract import UnsupportedBook, extract
 from app.importing.private import split_off_personal
-from app.lookups import project_or_404
+from app.lookups import chapter_or_404, project_or_404
 from app.models import (
     MODE_READER,
     MODE_WRITER,
@@ -131,13 +131,6 @@ class SearchHit(BaseModel):
 
 
 # ---------- helpers ----------
-
-
-def _chapter(session: Session, chapter_id: str) -> Chapter:
-    chapter = session.get(Chapter, chapter_id)
-    if chapter is None:
-        raise HTTPException(404, "chapter_not_found")
-    return chapter
 
 
 def _writer_only(project: Project) -> None:
@@ -360,12 +353,12 @@ def search(project_id: str, q: str, session: SessionDep) -> list[SearchHit]:
 
 @router.get("/chapters/{chapter_id}")
 def get_chapter(chapter_id: str, session: SessionDep) -> ChapterFull:
-    return _full(_chapter(session, chapter_id))
+    return _full(chapter_or_404(session, chapter_id))
 
 
 @router.patch("/chapters/{chapter_id}")
 def update_chapter(chapter_id: str, patch: ChapterPatch, session: SessionDep) -> ChapterFull:
-    chapter = _chapter(session, chapter_id)
+    chapter = chapter_or_404(session, chapter_id)
     if patch.text is not None:
         _writer_only(chapter.project)
         _set_text(chapter, patch.text)
@@ -397,7 +390,7 @@ def create_chapter(project_id: str, body: ChapterCreate, session: SessionDep) ->
 def delete_chapter(chapter_id: str, session: SessionDep) -> None:
     """Allowed in both modes: an imported book often starts with a title page or a
     table of contents that should not be analysed."""
-    chapter = _chapter(session, chapter_id)
+    chapter = chapter_or_404(session, chapter_id)
     project = chapter.project
     project.chapters.remove(chapter)
     _renumber(project, _ordered(project))
@@ -406,7 +399,7 @@ def delete_chapter(chapter_id: str, session: SessionDep) -> None:
 
 @router.post("/chapters/{chapter_id}/merge-next")
 def merge_next(chapter_id: str, session: SessionDep) -> ChapterFull:
-    chapter = _chapter(session, chapter_id)
+    chapter = chapter_or_404(session, chapter_id)
     project = chapter.project
     ordered = _ordered(project)
     index = ordered.index(chapter)
@@ -423,7 +416,7 @@ def merge_next(chapter_id: str, session: SessionDep) -> ChapterFull:
 
 @router.post("/chapters/{chapter_id}/split")
 def split_chapter(chapter_id: str, body: SplitRequest, session: SessionDep) -> list[ChapterFull]:
-    chapter = _chapter(session, chapter_id)
+    chapter = chapter_or_404(session, chapter_id)
     project = chapter.project
     paragraphs = chapter.text.split("\n\n")
     if not 0 < body.paragraph < len(paragraphs):

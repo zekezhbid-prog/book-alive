@@ -102,7 +102,8 @@ class GeneralTexts(BaseModel):
 # ---------- helpers ----------
 
 
-def _is_proper(name: str) -> bool:
+def is_proper(name: str) -> bool:
+    """A name written with a capital letter."""
     return name.strip()[:1].isupper()
 
 
@@ -368,14 +369,14 @@ def apply_extraction(session: Session, project_id: str, kind: str, chapter: Chap
         proper = [
             a.strip()
             for a in item.aliases
-            if _is_proper(a) and norm(a) not in own_names - {norm(name)}
+            if is_proper(a) and norm(a) not in own_names - {norm(name)}
         ]
         # "The old man (also: Taras)": the model put the word first and the name second.
-        if proper and (not item.named or not _is_proper(name)):
+        if proper and (not item.named or not is_proper(name)):
             name, proper = proper[0], proper[1:]
         names = [name, *proper]
         # Lower case is never a proper name, whatever the model says.
-        uncertain = item.group or not _is_proper(name) or (not item.named and name == item.name)
+        uncertain = item.group or not is_proper(name) or (not item.named and name == item.name)
         entity = by_key.get(norm(name))
         if entity is None:
             # The chapter calls a known card by another word but names it among the aliases.

@@ -20,10 +20,10 @@ from app.models import KIND_CHARACTER, KIND_ITEM, Chapter, Episode, Image, Proje
 from app.scenes.archive import extension, slug
 from app.scenes.service import (
     Reference,
-    _cast,
-    _facts_at,
-    _label,
     candidates,
+    facts_at,
+    reference_label,
+    scene_cast,
     scene_text,
 )
 
@@ -152,9 +152,9 @@ def _context(
     session: Session, project: Project, scene: Scene, chapter: Chapter, pool: list[Reference]
 ) -> str:
     lines = ["Scene text:", scene_text(scene, chapter), ""]
-    for entity in _cast(session, scene):
-        permanent, state = _facts_at(project, entity, chapter)
-        numbers = [f"{r.number} ({_label(r)})" for r in pool if r.entity.id == entity.id]
+    for entity in scene_cast(session, scene):
+        permanent, state = facts_at(project, entity, chapter)
+        numbers = [f"{r.number} ({reference_label(r)})" for r in pool if r.entity.id == entity.id]
         kind = {KIND_CHARACTER: "Character", KIND_ITEM: "Object"}.get(entity.kind, "Place")
         lines.append(f"{kind}: {entity.name} - pictures: {', '.join(numbers) or 'none'}")
         lines += [f"  permanent: {t}" for t in permanent]
@@ -294,7 +294,9 @@ def clip_prompt(
     lines = ["References:"]
     for tag, ref in tags:
         kind = "identity" if ref.entity.kind == KIND_CHARACTER else "appearance"
-        lines.append(f"{tag} - strict {kind} reference for {ref.entity.name} ({_label(ref)})")
+        lines.append(
+            f"{tag} - strict {kind} reference for {ref.entity.name} ({reference_label(ref)})"
+        )
     if not tags:
         lines.append("(none)")
     lines += [
@@ -335,7 +337,7 @@ def _clip_tags(shots: list[Shot], pool: list[Reference], limit: int) -> list[tup
 
 
 def _file_name(ref: Reference) -> str:
-    label = slug(ref.image.look_label) if ref.role == "look" else slug(_label(ref))
+    label = slug(ref.image.look_label) if ref.role == "look" else slug(reference_label(ref))
     return f"ref{ref.number:02d}_{slug(ref.entity.name)}_{label}{extension(ref.image)}"
 
 
@@ -422,7 +424,7 @@ def export_archive(
                 "subject": ref.entity.name,
                 "kind": ref.entity.kind,
                 "role": ref.role,
-                "label": _label(ref),
+                "label": reference_label(ref),
             }
             for n, ref in sorted(used.items())
         ],

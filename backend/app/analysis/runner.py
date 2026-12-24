@@ -4,6 +4,7 @@ import threading
 import time
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.analysis import deep
@@ -12,6 +13,7 @@ from app.analysis.entities import GRAPH
 from app.db import get_engine
 from app.llm.calls import TextModel
 from app.models import (
+    ONE_RUNNING_RUN,
     RUN_CANCELLED,
     RUN_DONE,
     RUN_FAILED,
@@ -162,6 +164,50 @@ def active_run(session: Session, project_id: str) -> AnalysisRun | None:
             AnalysisRun.project_id == project_id, AnalysisRun.status == RUN_RUNNING
         )
     ).first()
+
+
+class AlreadyRunning(Exception):
+    """The project has a run going: one at a time, free models have tight rate limits."""
+
+
+def launch(session: Session, run: AnalysisRun) -> None:
+    """Write the run with whatever was prepared for it and start it. A run that has
+    started meanwhile (a double click) wins: this one and its preparation are undone and
+    `AlreadyRunning` is raised."""
+    session.add(run)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        if ONE_RUNNING_RUN not in str(exc.orig):
+            raise
+        raise AlreadyRunning from exc
+    start(run.id)
+
+
+def search_mode(session: Session, project_id: str, kind: str, fresh: bool) -> str:
+    """Cards found from nothing (none of the kind yet, or from scratch) get the deep search
+    over the chosen chapters; adding chapters to cards that exist is the ordinary one."""
+    has_cards = session.scalars(
+        select(Entity.id).where(Entity.project_id == project_id, Entity.kind == kind).limit(1)
+    ).first()
+    return deep.MODE_DEEP if fresh or not has_cards else ""
+
+
+def latest(session: Session, project_id: str, kind: str) -> AnalysisRun | None:
+    """The project's newest run of the kind, whatever its status."""
+    return session.scalars(
+        select(AnalysisRun)
+        .where(AnalysisRun.project_id == project_id, AnalysisRun.kind == kind)
+        .order_by(AnalysisRun.created_at.desc())
+        .limit(1)
+    ).first()
+
+
+def cancel(session: Session, run: AnalysisRun) -> None:
+    """Ask the run to stop: the worker ends it after the call in flight."""
+    run.cancel_requested = True
+    session.commit()
 
 
 def mark_interrupted(session: Session) -> None:

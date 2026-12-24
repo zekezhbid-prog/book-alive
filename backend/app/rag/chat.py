@@ -13,8 +13,15 @@ from sqlalchemy.orm import Session
 from app.analysis.entities import locate_quote
 from app.llm.calls import TextModel
 from app.models import FACT_PERMANENT, ChatMessage, ChatThread, Chunk, Entity, Project, new_id, now
+from app.names import word_stem
 from app.rag import agent
-from app.rag.index import BookRetriever, _cut, _used_as_name, index_project, mentions, search
+from app.rag.index import (
+    BookRetriever,
+    index_project,
+    mentions,
+    search,
+    used_as_name,
+)
 from app.scenes.service import entities_in
 
 HISTORY_MESSAGES = 6
@@ -280,10 +287,10 @@ def cardless_names(session: Session, project: Project, query: str, question: str
     words = _capitalised(query, False) + _capitalised(question, True)
     missing: dict[str, str] = {}
     for word in words:
-        stem = word[: len(word) - _cut(word)]
+        stem = word_stem(word)
         if stem.casefold() in missing or agent.find_card(session, project, word):
             continue
-        if len(word) == 3 and not _used_as_name(session, [Chunk.project_id == project.id], stem):
+        if len(word) == 3 and not used_as_name(session, [Chunk.project_id == project.id], stem):
             continue  # "Хто" starting a sentence, not a name
         uses = session.scalar(
             select(func.count())

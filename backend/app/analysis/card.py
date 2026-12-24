@@ -28,6 +28,7 @@ from app.analysis.entities import (
 )
 from app.llm.calls import BadModelOutput, TextModel
 from app.models import AnalysisRun, Chapter, Entity, EntityFact
+from app.names import word_stem
 
 PART_FACTS, PART_SUMMARY, PART_APPEARANCE = "facts", "summary", "appearance"
 PARTS = (PART_FACTS, PART_SUMMARY, PART_APPEARANCE)
@@ -71,7 +72,7 @@ def wish_note(model: TextModel, entity: Entity, wishes: str) -> str:
 def _stems(name: str) -> list[str]:
     """The words of a name cut to a stem, so "Тараса" and "Тарасу" match "Тарас"."""
     words = [w for w in re.findall(r"\w+", name.casefold()) if len(w) >= 3]
-    return [w[:-2] if len(w) > 5 else w[:-1] if len(w) > 3 else w for w in words]
+    return [word_stem(w) for w in words]
 
 
 def name_matcher(entity: Entity) -> Callable[[str], bool]:

@@ -1,12 +1,14 @@
 """What the next picture of a card is drawn from: the view, the chapters of a look and the
-reference pictures sent to the image model. Used by the drawing routes in `api/images.py`;
-nothing here calls a model."""
+reference pictures sent to the image model (`plan`), and the drawing itself, new (`draw`) or
+over an old picture (`redraw`). Used by the drawing routes in `api/images.py`."""
 
 from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from app.images import angles
+from app.config import settings
+from app.images import angles, store
+from app.images.generate import ImageModel
 from app.images.prompts import chapters_between
 from app.images.styles import style_key
 from app.models import KIND_CHARACTER, Chapter, Entity, Image, Project
@@ -98,3 +100,70 @@ def plan(
     skipped = set(skip_ids or [])
     references += [i for i in drawn_from if i not in references and i.id not in skipped]
     return Drawing(project, chapters, chosen, references[: angles.DRAWING_LIMIT], variant)
+
+
+def draw(
+    session: Session,
+    model: ImageModel,
+    entity: Entity,
+    drawing: Drawing,
+    prompt: str,
+    size: str,
+    look_label: str,
+    chapter_from_id: str | None,
+    chapter_to_id: str | None,
+) -> Image:
+    """A new picture of the card from the plan's references; the caller commits. Raises
+    `ImageGenerationFailed` when the provider fails."""
+    result = model.generate(prompt, [settings.files_dir / i.path for i in drawing.references], size)
+    is_look = drawing.chapters is not None
+    return store.add(
+        session,
+        drawing.project,
+        result.data,
+        result.mime,
+        entity_id=entity.id,
+        origin="generated",
+        style_key=style_key(drawing.project),
+        is_main=not is_look,
+        angle=drawing.angle,
+        variant=drawing.variant["key"] if drawing.variant else "",
+        look_label=look_label,
+        chapter_from_id=chapter_from_id,
+        chapter_to_id=chapter_to_id,
+        prompt=prompt,
+        reference_ids=[reference.id for reference in drawing.references],
+        filename="",
+    )
+
+
+# A remark is carried out on the picture itself: the image model sees it as the reference.
+IMPROVE_PROMPT = (
+    "Edit the reference image. Change only this: {remark}. Keep everything else exactly as "
+    "it is: the same subject, face, clothes, pose, framing, background, lighting and style."
+)
+
+
+def redraw(
+    session: Session,
+    model: ImageModel,
+    project: Project,
+    image: Image,
+    prompt: str,
+    remark: str,
+    reference_ids: list[str] | None,
+    size: str,
+) -> None:
+    """The picture drawn again in its own place and id: an edited `prompt` draws it anew from
+    the references of its first drawing (or `reference_ids`), a `remark` improves it as it
+    is. Exactly one of the two is given. Raises `ImageGenerationFailed`."""
+    if prompt:
+        ids = (image.reference_ids or []) if reference_ids is None else reference_ids
+        first = [session.get(Image, i) for i in ids if i != image.id]
+        kept = [i for i in first if i is not None and i.project_id == project.id]
+        files, text = [settings.files_dir / i.path for i in kept], prompt
+    else:
+        kept = []
+        files, text = [settings.files_dir / image.path], IMPROVE_PROMPT.format(remark=remark)
+    result = model.generate(text, files, size)
+    store.replace(session, project, image, result, prompt, [i.id for i in kept])

@@ -24,10 +24,10 @@ from app.analysis import prompts
 from app.analysis.entities import (
     CHUNK_CHARS,
     FACT_MENTION,
-    _is_proper,
     describe_looks,
     describe_temper,
     drop_faceless_places,
+    is_proper,
     keep_general,
     locate_quote,
     norm,
@@ -256,7 +256,7 @@ def clean_mentions(found: list[Mention], count: int) -> list[Mention]:
             merged[key].named = merged[key].named or item.named
         else:
             merged[key] = Mention(
-                name=name, named=item.named and _is_proper(name), paragraphs=places
+                name=name, named=item.named and is_proper(name), paragraphs=places
             )
     return list(merged.values())
 

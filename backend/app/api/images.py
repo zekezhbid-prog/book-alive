@@ -454,34 +454,23 @@ def generate_image(entity_id: str, body: GenerateRequest, session: SessionDep) -
         model = ImageModel(session, project.id, model_name=body.image_model)
     except ImageModelNotConfigured as exc:
         raise HTTPException(409, str(exc)) from exc
-    references = [settings.files_dir / image.path for image in drawing.references]
     prompt = body.prompt.strip()
     if body.add_view and drawing.angle:
         prompt = f"{drawing_plan.framing(entity, drawing.angle)} {prompt}"
     try:
-        result = model.generate(prompt, references, body.size)
+        image = drawing_plan.draw(
+            session,
+            model,
+            entity,
+            drawing,
+            prompt,
+            body.size,
+            body.look_label.strip(),
+            body.chapter_from_id,
+            body.chapter_to_id,
+        )
     except ImageGenerationFailed as exc:
         raise HTTPException(502, f"provider_error: {exc}") from exc
-    key = style_key(project)
-    is_look = drawing.chapters is not None
-    image = store.add(
-        session,
-        project,
-        result.data,
-        result.mime,
-        entity_id=entity.id,
-        origin="generated",
-        style_key=key,
-        is_main=not is_look,
-        angle=drawing.angle,
-        variant=drawing.variant["key"] if drawing.variant else "",
-        look_label=body.look_label.strip(),
-        chapter_from_id=body.chapter_from_id,
-        chapter_to_id=body.chapter_to_id,
-        prompt=prompt,
-        reference_ids=[reference.id for reference in drawing.references],
-        filename="",
-    )
     session.commit()
     return image_out(image, project)
 
@@ -505,13 +494,6 @@ class RedoRequest(BaseModel):
         return value
 
 
-# A remark is carried out on the picture itself: the image model sees it as the reference.
-IMPROVE_PROMPT = (
-    "Edit the reference image. Change only this: {remark}. Keep everything else exactly as "
-    "it is: the same subject, face, clothes, pose, framing, background, lighting and style."
-)
-
-
 @router.post("/images/{image_id}/redo")
 def redo_image(image_id: str, body: RedoRequest, session: SessionDep) -> ImageOut:
     """A finished or put in picture drawn again by the user's press (owner's notes 26.11).
@@ -532,20 +514,12 @@ def redo_image(image_id: str, body: RedoRequest, session: SessionDep) -> ImageOu
         model = ImageModel(session, project.id, model_name=body.image_model)
     except ImageModelNotConfigured as exc:
         raise HTTPException(409, str(exc)) from exc
-    if prompt:
-        ids = (image.reference_ids or []) if body.reference_ids is None else body.reference_ids
-        first = [session.get(Image, i) for i in ids if i != image.id]
-        kept = [i for i in first if i is not None and i.project_id == project.id]
-        references = [settings.files_dir / i.path for i in kept]
-        text = prompt
-    else:
-        references = [settings.files_dir / image.path]
-        text = IMPROVE_PROMPT.format(remark=remark)
     try:
-        result = model.generate(text, references, body.size)
+        drawing_plan.redraw(
+            session, model, project, image, prompt, remark, body.reference_ids, body.size
+        )
     except ImageGenerationFailed as exc:
         raise HTTPException(502, f"provider_error: {exc}") from exc
-    store.replace(session, project, image, result, prompt, [i.id for i in kept] if prompt else [])
     return image_out(image, project)
 
 

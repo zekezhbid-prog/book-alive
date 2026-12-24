@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.images import angles
+from app.config import settings
+from app.images import angles, store
+from app.images.generate import ImageModel
 from app.images.styles import style_key, style_prompt
 from app.llm.calls import TextModel
 from app.models import (
@@ -415,7 +417,8 @@ def pick_images(project: Project, entity: Entity, chapter: Chapter) -> list[tupl
     return picked
 
 
-def _cast(session: Session, scene: Scene) -> list[Entity]:
+def scene_cast(session: Session, scene: Scene) -> list[Entity]:
+    """The scene's cards, characters first."""
     entities = [session.get(Entity, entity_id) for entity_id in scene.entity_ids]
     # Characters first: they matter most for consistency, and models take few pictures.
     return sorted((e for e in entities if e), key=lambda e: (e.kind != KIND_CHARACTER, e.name))
@@ -435,7 +438,7 @@ def candidates(
     look whose chapters cover this one."""
     key = style_key(project)
     result: list[Reference] = []
-    for entity in _cast(session, scene):
+    for entity in scene_cast(session, scene):
         for image in angles.mains(entity.images, key):
             result.append(Reference(len(result) + 1, image, entity, "main"))
         for image in entity.images:
@@ -460,7 +463,7 @@ def references(
     if not chosen and not scene.references_chosen:
         chosen = [
             Reference(0, image, entity, role)
-            for entity in _cast(session, scene)
+            for entity in scene_cast(session, scene)
             for image, role in pick_images(project, entity, chapter)
         ]
     return [Reference(n, r.image, r.entity, r.role) for n, r in enumerate(chosen, 1)]
@@ -470,7 +473,7 @@ def shared_cards(
     session: Session, project: Project, episode: Episode
 ) -> list[tuple[Entity, Image | None]]:
     """Cards met in more than one scene of the episode (owner's notes 03.12, item 143), in the
-    order of `_cast`, each with its main picture in the project's current style, if any."""
+    order of `scene_cast`, each with its main picture in the project's current style, if any."""
     seen: dict[str, int] = {}
     for scene in episode.scenes:
         for entity_id in dict.fromkeys(scene.entity_ids):
@@ -506,7 +509,7 @@ def missing_references(session: Session, project: Project, scene: Scene) -> list
     key = style_key(project)
     missing = []
     chosen = set(scene.reference_ids)
-    for entity in _cast(session, scene):
+    for entity in scene_cast(session, scene):
         # Owner's notes 30.11, item 127: a card whose pictures were all unticked by hand has
         # no reference in the video; the user is asked to tick or add one.
         usable = [i for i in entity.images if i.style_key == key]
@@ -567,7 +570,7 @@ def refresh_references(session: Session, project: Project, scene: Scene, chapter
 # ---------- prompt ----------
 
 
-def _facts_at(project: Project, entity: Entity, chapter: Chapter) -> tuple[list[str], list[str]]:
+def facts_at(project: Project, entity: Entity, chapter: Chapter) -> tuple[list[str], list[str]]:
     """Permanent traits, and the state as of this chapter: its own state facts, or
     those of the nearest earlier chapter that has any."""
     positions = {c.id: c.position for c in project.chapters}
@@ -588,7 +591,8 @@ def _facts_at(project: Project, entity: Entity, chapter: Chapter) -> tuple[list[
     return permanent, [f.text for f in earlier if positions.get(f.chapter_id) == latest]
 
 
-def _label(ref: Reference) -> str:
+def reference_label(ref: Reference) -> str:
+    """How a reference is named in prompts: its look, or base picture and angle."""
     if ref.role == "look":
         return f"look: {ref.image.look_label}" if ref.image.look_label else "look for this chapter"
     return ", ".join(filter(None, ["base", ref.image.angle]))
@@ -619,8 +623,10 @@ def scene_context(
         entity = session.get(Entity, entity_id)
         if entity is None:
             continue
-        permanent, state = _facts_at(project, entity, chapter)
-        numbers = [f"reference {r.number} ({_label(r)})" for r in refs if r.entity.id == entity.id]
+        permanent, state = facts_at(project, entity, chapter)
+        numbers = [
+            f"reference {r.number} ({reference_label(r)})" for r in refs if r.entity.id == entity.id
+        ]
         kind = {KIND_CHARACTER: "Character", KIND_ITEM: "Item"}.get(entity.kind, "Location")
         lines.append(f"{kind}: {entity.name} - {', '.join(numbers) or 'no reference picture'}")
         lines += [f"  permanent: {t}" for t in permanent]
@@ -875,7 +881,7 @@ def enrich_scene(
     for entity in cast:
         if entity is None:
             continue
-        permanent, state = _facts_at(project, entity, chapter)
+        permanent, state = facts_at(project, entity, chapter)
         lines.append(f"- {entity.name}: " + "; ".join([*permanent, *state][:6]))
     if wishes.strip():
         lines += ["", f"Author's wishes: {wishes.strip()}"]
@@ -916,3 +922,88 @@ def frame_pictures(
             seen.add(image.id)
             pictures.append(image)
     return pictures[: angles.DRAWING_LIMIT]
+
+
+def draw_frame(
+    session: Session,
+    model: ImageModel,
+    project: Project,
+    scene: Scene,
+    chapter: Chapter | None,
+    prompt: str,
+    extra_ids: list[str],
+    size: str,
+) -> Image:
+    """A first frame drawn from `frame_pictures` and kept with the scene; the caller commits.
+    Raises `ImageGenerationFailed` when the provider fails."""
+    pictures = frame_pictures(session, project, scene, chapter, extra_ids)
+    result = model.generate(prompt, [settings.files_dir / p.path for p in pictures], size)
+    return store.add(
+        session,
+        project,
+        result.data,
+        result.mime,
+        scene_id=scene.id,
+        origin="generated",
+        style_key=style_key(project),
+        prompt=prompt,
+        # Kept so that a changed prompt redraws the frame from the same pictures.
+        reference_ids=[p.id for p in pictures],
+        filename="",
+    )
+
+
+def frames(session: Session, scene: Scene) -> list[Image]:
+    """The scene's first frames, newest first."""
+    return list(
+        session.scalars(
+            select(Image).where(Image.scene_id == scene.id).order_by(Image.created_at.desc())
+        )
+    )
+
+
+SCENE_CHAT_KEPT = 200
+
+
+def add_chat(scene: Scene, lines: list[dict]) -> None:
+    """Lines of the scene's dialogue appended; only the latest `SCENE_CHAT_KEPT` are kept."""
+    # A JSON list is saved only when a new list is assigned.
+    scene.chat = [*(scene.chat or []), *lines][-SCENE_CHAT_KEPT:]
+
+
+def scenes_in_order(session: Session, project_id: str) -> list[tuple[Scene, Chapter | None, str]]:
+    """The project's scenes with their chapter and latest first frame's id (empty if none),
+    in reading order: chapter by chapter; in a chapter, episodes by where they start; in one
+    episode, by its order."""
+    chapters = {
+        c.id: c for c in session.scalars(select(Chapter).where(Chapter.project_id == project_id))
+    }
+    scenes = session.scalars(select(Scene).where(Scene.project_id == project_id)).all()
+    # Oldest first, so the latest frame of each scene wins.
+    covers = {
+        frame.scene_id: frame.id
+        for frame in session.scalars(
+            select(Image)
+            .where(Image.project_id == project_id, Image.scene_id.is_not(None))
+            .order_by(Image.created_at)
+        )
+    }
+    starts: dict[str, int] = {}
+    for scene in scenes:
+        key = scene.episode_id or scene.id
+        starts[key] = min(starts.get(key, scene.paragraph_from), scene.paragraph_from)
+
+    def order(scene: Scene) -> tuple:
+        chapter = chapters.get(scene.chapter_id)
+        return (
+            chapter.position if chapter else -1,
+            starts[scene.episode_id or scene.id],
+            scene.episode_id or "",
+            scene.position,
+            scene.paragraph_from,
+        )
+
+    return [
+        (scene, chapters.get(scene.chapter_id), covers.get(scene.id, ""))
+        for scene in sorted(scenes, key=order)
+    ]

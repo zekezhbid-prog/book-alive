@@ -137,11 +137,12 @@ def test_packages_do_not_import_each_other_in_a_circle():
     assert circles == []
 
 
-def test_no_private_names_from_other_packages():
-    """A `_name` belongs to its package: other packages import only public names."""
+def test_no_private_names_from_other_modules():
+    """A `_name` belongs to its file: other files, even of the same package, use only
+    public names (LOR-9)."""
     found = []
     for name, tree in _modules():
-        own = _package("app." + name.removesuffix(".py").replace("/", "."))
+        own = "app." + name.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
         modules = {}  # local name -> module of another package, for `module._name`
         dotted_app = False  # `import app.x.y` binds `app`; uses read `app.x.y._name`
         for node in ast.walk(tree):
@@ -157,7 +158,7 @@ def test_no_private_names_from_other_packages():
                 continue
             for alias in node.names:
                 modules[alias.asname or alias.name] = f"{node.module}.{alias.name}"
-            if _package(node.module) == own:
+            if node.module == own:
                 continue
             private = [alias.name for alias in node.names if alias.name.startswith("_")]
             found += [f"{name}:{node.lineno} {node.module}.{p}" for p in private]
@@ -168,7 +169,7 @@ def test_no_private_names_from_other_packages():
                 and node.value.id in modules
                 and node.attr.startswith("_")
                 and not node.attr.startswith("__")
-                and _package(modules[node.value.id]) != own
+                and modules[node.value.id] != own
             ):
                 found.append(f"{name}:{node.lineno} {modules[node.value.id]}.{node.attr}")
             elif (
@@ -178,6 +179,6 @@ def test_no_private_names_from_other_packages():
                 and not node.attr.startswith("__")
             ):
                 module = _dotted(node.value)
-                if module.startswith("app.") and _package(module) != own:
+                if module.startswith("app.") and module != own:
                     found.append(f"{name}:{node.lineno} {module}.{node.attr}")
     assert found == []

@@ -21,3 +21,11 @@ def mentions(text: str, name: str) -> bool:
     return len(found) >= 3 and bool(
         re.search(rf"(?<!\w){re.escape(found)}\w{{0,3}}(?!\w)", text.casefold())
     )
+
+
+def word_stem(word: str) -> str:
+    """One word of a name without the letters a case ending may change, by length alone:
+    three letters stay whole, four or five lose one, longer ones two ("тараса" -> "тара").
+    Used where a stem is looked for as a plain substring: card matching and the chat."""
+    cut = 0 if len(word) <= 3 else 1 if len(word) <= 5 else 2
+    return word[: len(word) - cut]

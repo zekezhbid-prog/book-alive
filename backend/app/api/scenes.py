@@ -6,7 +6,6 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
-from app.config import settings
 from app.db import SessionDep
 from app.image_output import ImageOut, image_out
 from app.images import store
@@ -14,6 +13,7 @@ from app.images.generate import SIZES, ImageGenerationFailed, ImageModel, ImageM
 from app.images.prompts import refine_image_prompt
 from app.images.styles import style_key, style_prompt
 from app.llm.calls import BadModelOutput, ModelNotConfigured, TextModel
+from app.lookups import chapter_or_404
 from app.models import Chapter, Entity, Episode, Image, Project, Scene, SceneSplit
 from app.scenes import archive, export, service, splitting
 
@@ -179,8 +179,6 @@ class SceneLineOut(SceneLine):
 
 SceneOut.model_rebuild()
 
-SCENE_CHAT_KEPT = 200
-
 
 class ReferencesRequest(BaseModel):
     image_ids: list[str] = Field(max_length=12)
@@ -259,13 +257,6 @@ def _scene(session: SessionDep, scene_id: str) -> tuple[Scene, Chapter | None, P
     return scene, session.get(Chapter, scene.chapter_id), session.get(Project, scene.project_id)
 
 
-def _chapter(session: SessionDep, chapter_id: str) -> Chapter:
-    chapter = session.get(Chapter, chapter_id)
-    if chapter is None:
-        raise HTTPException(404, "chapter_not_found")
-    return chapter
-
-
 def _text_model(session: SessionDep, project_id: str, task: str) -> TextModel:
     try:
         return TextModel(session, project_id, task)
@@ -312,9 +303,7 @@ def _episode_refs(session: SessionDep, project: Project, episode: Episode | None
 def _full(session: SessionDep, scene: Scene, chapter: Chapter | None, project: Project) -> SceneOut:
     participants = [session.get(Entity, entity_id) for entity_id in scene.entity_ids]
     refs = service.references(session, project, scene, chapter) if chapter else []
-    frames = session.scalars(
-        select(Image).where(Image.scene_id == scene.id).order_by(Image.created_at.desc())
-    ).all()
+    frames = service.frames(session, scene)
     return SceneOut(
         **_brief(scene, chapter, f"/api/images/{frames[0].id}/file" if frames else "").model_dump(),
         text=service.scene_text(scene, chapter) if chapter else "",
@@ -377,35 +366,10 @@ def _chat(session: SessionDep, scene: Scene) -> list[SceneLineOut]:
 
 @router.get("/projects/{project_id}/scenes")
 def list_scenes(project_id: str, session: SessionDep) -> list[SceneBrief]:
-    chapters = {
-        c.id: c for c in session.scalars(select(Chapter).where(Chapter.project_id == project_id))
-    }
-    scenes = session.scalars(select(Scene).where(Scene.project_id == project_id)).all()
-    # Oldest first, so the latest frame of each scene wins.
-    frames = session.scalars(
-        select(Image)
-        .where(Image.project_id == project_id, Image.scene_id.is_not(None))
-        .order_by(Image.created_at)
-    ).all()
-    covers = {frame.scene_id: f"/api/images/{frame.id}/file" for frame in frames}
-    briefs = [
-        _brief(scene, chapters.get(scene.chapter_id), covers.get(scene.id, "")) for scene in scenes
+    return [
+        _brief(scene, chapter, f"/api/images/{cover}/file" if cover else "")
+        for scene, chapter, cover in service.scenes_in_order(session, project_id)
     ]
-    # Chapter by chapter; in a chapter, episodes by where they start; in one, by its order.
-    starts: dict[str, int] = {}
-    for brief in briefs:
-        key = brief.episode_id or brief.id
-        starts[key] = min(starts.get(key, brief.paragraph_from), brief.paragraph_from)
-    return sorted(
-        briefs,
-        key=lambda b: (
-            b.chapter_position,
-            starts[b.episode_id or b.id],
-            b.episode_id,
-            b.position,
-            b.paragraph_from,
-        ),
-    )
 
 
 @router.get("/episodes/{episode_id}")
@@ -524,7 +488,7 @@ def choose_episode_references(
 
 @router.get("/chapters/{chapter_id}/scenes/estimate")
 def split_estimate(chapter_id: str, session: SessionDep) -> SplitEstimate:
-    chapter = _chapter(session, chapter_id)
+    chapter = chapter_or_404(session, chapter_id)
     return SplitEstimate(**splitting.split_estimate(session, chapter)._asdict())
 
 
@@ -551,7 +515,7 @@ def _proposals(session: SessionDep, chapter: Chapter) -> ProposalsOut:
 
 @router.get("/chapters/{chapter_id}/scenes/proposals")
 def proposals(chapter_id: str, session: SessionDep) -> ProposalsOut:
-    return _proposals(session, _chapter(session, chapter_id))
+    return _proposals(session, chapter_or_404(session, chapter_id))
 
 
 @router.post("/chapters/{chapter_id}/scenes/split")
@@ -559,7 +523,7 @@ def split(chapter_id: str, session: SessionDep, again: bool = False) -> Proposal
     """The scenes of a chapter are proposed once and kept: a later press shows them, and the
     model is asked again only when the user confirmed it (`again`; owner's notes 27.11,
     items 14 and 25). Cards already made from earlier proposals stay."""
-    chapter = _chapter(session, chapter_id)
+    chapter = chapter_or_404(session, chapter_id)
     if not chapter.text.strip():
         raise HTTPException(422, "empty_chapter")
     if chapter.private:
@@ -580,7 +544,7 @@ def split(chapter_id: str, session: SessionDep, again: bool = False) -> Proposal
 @router.post("/chapters/{chapter_id}/scenes/proposals/{number}")
 def pick_proposal(chapter_id: str, number: int, session: SessionDep) -> SceneBrief:
     """One proposed scene becomes a card (or opens the card made from it before)."""
-    chapter = _chapter(session, chapter_id)
+    chapter = chapter_or_404(session, chapter_id)
     split = session.get(SceneSplit, chapter.id)
     if split is None or not 0 <= number < len(split.proposals):
         raise HTTPException(404, "proposal_not_found")
@@ -592,7 +556,7 @@ def pick_proposal(chapter_id: str, number: int, session: SessionDep) -> SceneBri
 
 @router.post("/chapters/{chapter_id}/scenes")
 def mark(chapter_id: str, body: MarkRequest, session: SessionDep) -> SceneBrief:
-    chapter = _chapter(session, chapter_id)
+    chapter = chapter_or_404(session, chapter_id)
     count = len(service.paragraphs_of(chapter))
     if not 0 <= body.paragraph_from <= body.paragraph_to < count:
         raise HTTPException(422, "bad_scene_range")
@@ -678,9 +642,7 @@ def refine_frame_prompt(
 def add_chat(scene_id: str, body: list[SceneLine], session: SessionDep) -> SceneOut:
     """Lines said in the scene's dialogue are appended; only the latest ones are kept."""
     scene, chapter, project = _scene(session, scene_id)
-    lines = [{**line.model_dump(), "text": line.text.strip()} for line in body]
-    # A JSON list is saved only when a new list is assigned.
-    scene.chat = [*(scene.chat or []), *lines][-SCENE_CHAT_KEPT:]
+    service.add_chat(scene, [{**line.model_dump(), "text": line.text.strip()} for line in body])
     session.commit()
     return _full(session, scene, chapter, project)
 
@@ -789,25 +751,11 @@ def generate_frame(
     except ImageModelNotConfigured as exc:
         raise HTTPException(409, str(exc)) from exc
     extra = body.extra_image_ids if body else []
-    pictures = service.frame_pictures(session, project, scene, chapter, extra)
+    size = body.size if body else ""
     try:
-        size = body.size if body else ""
-        result = model.generate(prompt, [settings.files_dir / p.path for p in pictures], size)
+        service.draw_frame(session, model, project, scene, chapter, prompt, extra, size)
     except ImageGenerationFailed as exc:
         raise HTTPException(502, f"provider_error: {exc}") from exc
-    store.add(
-        session,
-        project,
-        result.data,
-        result.mime,
-        scene_id=scene.id,
-        origin="generated",
-        style_key=style_key(project),
-        prompt=prompt,
-        # Kept so that a changed prompt redraws the frame from the same pictures.
-        reference_ids=[p.id for p in pictures],
-        filename="",
-    )
     session.commit()
     return _full(session, scene, chapter, project)
 

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.analysis import deep, entities
 from app.config import settings
 from app.models import Entity
+from app.names import norm
 
 
 def chapter_count(entity: Entity) -> int:
@@ -78,3 +79,27 @@ def merge_cards(session: Session, cards: list[Entity]) -> Entity:
             entities.merge_by_hand(session, main, other)
     main.author_notes = list(dict.fromkeys(notes))
     return main
+
+
+def move_to_kind(session: Session, entity: Entity, kind: str) -> Entity:
+    """The user says a card is of another kind (a sword found among the places). It keeps
+    its facts and pictures; a card of that kind with the same name takes it in instead.
+    Returns the card that stays; the caller commits."""
+    if kind == entity.kind:
+        return entity
+    names = {norm(n) for n in (entity.name, *entity.aliases)}
+    namesake = next(
+        (
+            e
+            for e in session.scalars(
+                select(Entity).where(Entity.project_id == entity.project_id, Entity.kind == kind)
+            )
+            if names & {norm(n) for n in (e.name, *e.aliases)}
+        ),
+        None,
+    )
+    if namesake is not None:
+        entities.merge_by_hand(session, namesake, entity)
+        return namesake
+    entity.kind = kind
+    return entity

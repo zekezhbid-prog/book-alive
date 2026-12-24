@@ -1,5 +1,5 @@
 # Архитектура: Lorebook
-Обновлено 24.12.2026. Последняя проверка: 24.12.2026, коммит f8655de
+Обновлено 25.12.2026. Последняя проверка: 24.12.2026, коммит f8655de
 (`docs/arhitektura-proverka-24122026.md`). Общие правила поведения - в `CLAUDE.md`, здесь не повторяются.
 
 ## Что делает проект
@@ -11,19 +11,19 @@
 
 | Модуль | Где | Что делает | Вход (контракт) | Данные, которыми владеет |
 |---|---|---|---|---|
-| Веб | `api/`, `main.py`, `image_output.py`, `lookups.py`, `slowlog.py` | разбор запроса, ответ, коды ошибок, поиск проекта с 404; журнал медленных запросов с состоянием пула | REST `/api` | Project, Illustration, ReviewRun |
+| Веб | `api/`, `main.py`, `image_output.py`, `lookups.py`, `slowlog.py` | разбор запроса, ответ, коды ошибок, поиск проекта и главы с 404; журнал медленных запросов с состоянием пула | REST `/api` | Project, Illustration, ReviewRun |
 | Голос | `voice.py`, `api/voice.py` | речь → текст локальной моделью Whisper | `transcribe` | файлы модели в `data/whisper` |
 | Вход в аккаунт | `auth.py`, `mail.py` | регистрация, сброс пароля, доступ | проверка на каждом запросе | User, PasswordReset |
 | Импорт | `importing/` | файл → главы, без ИИ | `chapters`, `extract`, `private` | - |
 | Версии книги | `services/versions.py` | коммиты и откат всей книги | функции модуля | ChapterRevision, BookVersion, VersionChapter |
-| Анализ | `analysis/` | поиск персонажей и мест; пустая карточка, перенос карточки файлом | `runner`, `entities`, `card`, `card_rules`, `card_file` | Entity, EntityFact, ChapterExtraction, AnalysisRun |
-| Сцены | `scenes/` | сцены, эпизоды, видеопромпты, архив | `service`, `splitting`, `export`, `archive` | Scene, Episode, SceneSplit |
+| Анализ | `analysis/` | поиск персонажей и мест, запуск и остановка поиска, что прочитано и устарело; пустая карточка, перенос карточки файлом и в другой раздел | `runner` (`launch`, `latest`, `cancel`), `entities`, `card`, `card_rules`, `card_file`, `status` | Entity, EntityFact, ChapterExtraction, AnalysisRun |
+| Сцены | `scenes/` | сцены и их порядок, эпизоды, видеопромпты, первый кадр, архив | `service` (`draw_frame`, `scenes_in_order`), `splitting`, `export`, `archive` | Scene, Episode, SceneSplit |
 | Проверки | `review/` | проверки текста, бета-читатель, статистика, типографика | `service`, `beta`, `continuity`, `stats`, `typography` | BetaReview |
 | Чат | `rag/` | локальные эмбеддинги, индекс, поиск, агент LangGraph, ответы с цитатами | `index`, `chat`, `jobs` | Chunk, ChatThread, ChatMessage |
-| Картинки | `images/`, `illustrations.py` | стиль, ракурсы, промпты, генерация, проверка стиля, разбор референсов, выбор ракурса и опорных картинок для рисунка | `generate`, `prompts`, `styles`, `store`, `angles`, `drawing.plan` | Image и файлы картинок |
+| Картинки | `images/`, `illustrations.py` | стиль, ракурсы, промпты, генерация, проверка стиля, разбор референсов, выбор ракурса и опорных картинок для рисунка, рисование и перерисовка картинки карточки | `generate`, `prompts`, `styles`, `store`, `angles`, `drawing` (`plan`, `draw`, `redraw`) | Image и файлы картинок |
 | Модели ИИ | `llm/` | создание моделей, вызовы, расход, модель на задачу, параллельные пакеты | `registry`, `calls.TextModel`, `calls.record_usage`, `prefs`, `parallel`, `usage.report` (страница расхода, маршрут `api/usage.py`) | UsageEvent |
 | Основа | `models.py`, `db.py`, `config.py`, `crypto.py` | таблицы, сессии, настройки, ключи | - | Connection, AppSetting (пишут `api/connections`, `llm/provision`) |
-| Имена | `names.py` | сравнение имён (`norm`) и поиск имени в тексте с любым окончанием (`mentions`); нужен анализу, сценам и рисункам, сам ни от кого не зависит | `norm`, `stem`, `mentions` | - |
+| Имена | `names.py` | сравнение имён (`norm`), поиск имени в тексте с любым окончанием (`mentions`), основа слова имени без окончания (`word_stem`); нужен анализу, сценам, рисункам и чату, сам ни от кого не зависит | `norm`, `stem`, `mentions`, `word_stem` | - |
 | Фронт | `frontend/src/` | интерфейс | `api.ts` - единственный клиент сервера, `i18n.tsx` - все строки | - |
 
 ## Кто от кого может зависеть
@@ -33,8 +33,8 @@
 - Анализ переносит картинки при объединении карточек через `images/store.move_to_card`. Общий формат HTTP-ответов галереи и сцен хранится в `image_output.py`.
 - Для проекта допускается один активный поиск (`uq_analysis_runs_one_running`, миграция 0039). При глубоком поиске `analysis/deep` передаёт проверку отмены в `analysis/entities`. Облик и характер обрабатываются пакетами по свободным местам `llm/parallel`. Перед следующим пакетом сохраняются ответы и проверяется отмена в потоке владельца сессии.
 - В окнах карточек, картинок, галереи и сцен `components/useDrawing.ts` проверяет стиль, подключение и модель через `api.settings`. Из одного ответа строятся подсказка `DrawNotice` и выбор модели `Composer → DrawModelSelect`. Выбор в диалоге действует только в нём. До подтверждения настроек рисование заблокировано.
-- Из чужого пакета брать только имена без подчёркивания; проверяет `tests/test_architecture.py`.
-  Внутри пакета между соседними файлами пока нарушено (см. «Известные отступления», 3).
+- Из чужого файла, даже соседнего в том же пакете, брать только имена без подчёркивания;
+  проверяет `tests/test_architecture.py` (с 25.12.2026 и внутри пакета, LOR-9).
 - В сеть ходят только `llm/registry`, `images/generate`, `mail`; SDK провайдера импортирует
   только `llm/registry`; модель для вызова строит только `TextModel` (проверка подключения
   тоже, через `TextModel.for_connection`). Это тоже проверяет `tests/test_architecture.py`.
@@ -65,8 +65,8 @@
 ## Известные отступления
 Найдены 10.12.2026, чинить позже (номера - из отчёта проверки).
 2. `scenes/service.py` - несколько разных дел. План: разделить переносом, по куску (12.12.2026 вынесены архив в `archive.py` и разбиение на сцены и подсцены в `splitting.py`).
-3. Внутренние имена соседних файлов в `scenes/export`, `rag/chat`, `analysis/deep` (`illustrations` исправлен). Петля пакетов `analysis ↔ scenes` убрана 24.12.2026: `norm` и `mentions` в общем `names.py` (LOR-9). Остались свои способы сравнить имена с учётом окончаний в `rag/index._stems`, `analysis/card._stems`, `analysis/deep._stems`: правила у них разные и подобраны под своё место, объединять только с тестами на каждое (LOR-9).
-4. Большие `Entities.tsx`, `Scenes.tsx`, `ReferenceChat.tsx`.
-5. Типы API дублируются вручную в `api.ts`.
-- Найдены 24.12.2026: `api/scenes.py`, `api/images.py`, `api/analysis.py` по 800-1000 строк, предметная работа в маршрутах (LOR-62; страница расхода уже вынесена в `llm/usage.py`, LOR-66; выбор опорных картинок рисунка - в `images/drawing.py`, LOR-67; из `api/scenes.py` вынесены план кадров эпизода в `scenes/export.plan_missing`, разбиение новой карточки, оценка и выбор предложений в `scenes/splitting`, подбор картинок первого кадра в `scenes/service.frame_pictures`, LOR-67; в маршрутах сцен осталась сборка ответов). Проверка подключения в настройках идёт через `TextModel.for_connection` и пишется в журнал расхода (исправлено 24.12.2026, LOR-61).
+3. Внутренние имена соседних файлов (`scenes/export`, `rag/chat`, `analysis/deep`) убраны 25.12.2026: эти функции стали открытыми (LOR-9). Петля пакетов `analysis ↔ scenes` убрана 24.12.2026: `norm` и `mentions` в общем `names.py` (LOR-9). Одинаковое правило обрезки окончания у карточек и чата теперь одно - `names.word_stem` (25.12.2026, LOR-9). Свои правила остались в `rag/index._stems` (слова запроса от 4 букв) и `analysis/deep._stems` (по списку окончаний): они подобраны под своё место, объединять только с тестами на каждое.
+4. Большие `Entities.tsx`, `Scenes.tsx`, `ReferenceChat.tsx`. 25.12.2026 окна поиска карточек и разбиения на сцены вынесены в `components/RunDialog.tsx` и `SplitDialog.tsx` (LOR-71); `ReferenceChat.tsx` - LOR-72.
+5. Типы API пишутся вручную в `api.ts`; с 25.12.2026 `tests/test_api_types.py` сверяет их поля со схемами OpenAPI сервера (LOR-11).
+- Найдены 24.12.2026: `api/scenes.py`, `api/images.py`, `api/analysis.py` по 800-1000 строк, предметная работа в маршрутах (LOR-62; страница расхода уже вынесена в `llm/usage.py`, LOR-66; выбор опорных картинок рисунка - в `images/drawing.py`, LOR-67; из `api/scenes.py` вынесены план кадров эпизода в `scenes/export.plan_missing`, разбиение новой карточки, оценка и выбор предложений в `scenes/splitting`, подбор картинок первого кадра в `scenes/service.frame_pictures`, LOR-67; 25.12.2026 из маршрутов сцен вынесены рисование первого кадра `scenes/service.draw_frame`, порядок списка `scenes_in_order`, реплики диалога `add_chat`; из маршрутов анализа - запуск, последний поиск и остановка в `analysis/runner`, прочитанные и устаревшие главы в `analysis/status`, перенос карточки в другой раздел в `card_rules.move_to_kind`; из маршрутов картинок - рисование и перерисовка картинки карточки в `images/drawing.draw`, `redraw`, LOR-62, LOR-67; в маршрутах осталась сборка ответов). Проверка подключения в настройках идёт через `TextModel.for_connection` и пишется в журнал расхода (исправлено 24.12.2026, LOR-61).
 - Мелочи: `images/generate.py` ходит к провайдеру своим `httpx`, мимо `llm/registry.py`; журнал расхода пишет одна функция `llm/calls.record_usage` (её зовут `TextModel` и `ImageModel`). `ChapterExtraction` пишет и `review/continuity.py`. Текст главы пишут трое: `api/projects.py` (правка, склейка, разрез) и `api/review.py` (принятые правки) через `Chapter.set_text`, который пересчитывает хеш; `services/versions.py` при откате копирует текст и хеш из ревизии.
