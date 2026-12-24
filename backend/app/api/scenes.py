@@ -525,8 +525,7 @@ def choose_episode_references(
 @router.get("/chapters/{chapter_id}/scenes/estimate")
 def split_estimate(chapter_id: str, session: SessionDep) -> SplitEstimate:
     chapter = _chapter(session, chapter_id)
-    inputs, outputs, existing = splitting.split_estimate(session, chapter)
-    return SplitEstimate(input_tokens=inputs, output_tokens=outputs, existing=existing)
+    return SplitEstimate(**splitting.split_estimate(session, chapter)._asdict())
 
 
 def _proposals(session: SessionDep, chapter: Chapter) -> ProposalsOut:

@@ -143,11 +143,14 @@ def test_no_private_names_from_other_packages():
     for name, tree in _modules():
         own = _package("app." + name.removesuffix(".py").replace("/", "."))
         modules = {}  # local name -> module of another package, for `module._name`
+        dotted_app = False  # `import app.x.y` binds `app`; uses read `app.x.y._name`
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     if alias.asname and alias.name.startswith("app."):
                         modules[alias.asname] = alias.name
+                    elif alias.name.startswith("app."):
+                        dotted_app = True
             if not isinstance(node, ast.ImportFrom) or node.level != 0:
                 continue
             if not node.module.startswith("app"):
@@ -168,4 +171,13 @@ def test_no_private_names_from_other_packages():
                 and _package(modules[node.value.id]) != own
             ):
                 found.append(f"{name}:{node.lineno} {modules[node.value.id]}.{node.attr}")
+            elif (
+                dotted_app
+                and isinstance(node, ast.Attribute)
+                and node.attr.startswith("_")
+                and not node.attr.startswith("__")
+            ):
+                module = _dotted(node.value)
+                if module.startswith("app.") and _package(module) != own:
+                    found.append(f"{name}:{node.lineno} {module}.{node.attr}")
     assert found == []

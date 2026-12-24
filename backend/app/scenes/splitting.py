@@ -3,6 +3,7 @@ marks a stretch by hand, and a scene is broken into sub-scenes (blocks) for the 
 Used by api/scenes.py."""
 
 import re
+from typing import NamedTuple
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
@@ -79,7 +80,15 @@ class SceneDrafts(BaseModel):
     scenes: list[SceneDraft]
 
 
-def split_estimate(session: Session, chapter: Chapter) -> tuple[int, int, int]:
+class SplitCost(NamedTuple):
+    """Tokens in and out a split of the chapter would take, and how many scenes it has now."""
+
+    input_tokens: int
+    output_tokens: int
+    existing: int
+
+
+def split_estimate(session: Session, chapter: Chapter) -> SplitCost:
     """Tokens in and out a split of the chapter would take, and how many scenes it has now."""
     overhead = 0
     try:
@@ -88,10 +97,10 @@ def split_estimate(session: Session, chapter: Chapter) -> tuple[int, int, int]:
         pass
     split = session.get(SceneSplit, chapter.id)
     tokens = estimate_tokens(chapter.text)
-    return (
-        tokens + estimate_tokens(SPLIT_SYSTEM) + overhead,
-        max(300, tokens // 8),
-        len(split.proposals) if split else 0,
+    return SplitCost(
+        input_tokens=tokens + estimate_tokens(SPLIT_SYSTEM) + overhead,
+        output_tokens=max(300, tokens // 8),
+        existing=len(split.proposals) if split else 0,
     )
 
 
