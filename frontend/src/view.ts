@@ -42,7 +42,9 @@ export function useView(project: Pick<Project, 'id' | 'mode'>): View {
 /** What the right-hand panel of the book page shows; the top bar buttons set it. */
 export function useSide(projectId: string): [Side, (side: Side) => void] {
   const key = `side:${projectId}`
-  const value = useSyncExternalStore(subscribe, () => read(key))
+  // The chat is one choice for all books, this panel is each book's own: a book left with its
+  // panel open must not squeeze the text beside a chat opened in another one (LOR-38).
+  const value = useSyncExternalStore(subscribe, () => (read('chat:open') === '1' ? 'chat' : read(key)))
   const side: Side = value === 'review' || value === 'versions' ? value : 'chat'
   return [
     side,

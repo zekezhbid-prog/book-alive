@@ -22,7 +22,6 @@ export default function VersionsPanel({ project, onChanged, onError }: Props) {
   const [versions, setVersions] = useState<Version[]>([])
   const [label, setLabel] = useState('')
   const [committing, setCommitting] = useState(false)
-  const [picking, setPicking] = useState(false)
   const [log, setLog] = useState<VersionAction[] | null>(null)
   const [busy, setBusy] = useState(false)
   const { version, changes } = project
@@ -48,7 +47,6 @@ export default function VersionsPanel({ project, onChanged, onError }: Props) {
   }
   const goTo = async (target: Version) => {
     if (!(await ask(t('versions.rollback.confirm', { n: target.number })))) return
-    setPicking(false)
     setBusy(true)
     await savesSettled()
     await api.rollback(project.id, target.id).then(onChanged, onError)
@@ -97,23 +95,30 @@ export default function VersionsPanel({ project, onChanged, onError }: Props) {
         <p className="muted small">{t('versions.clean')}</p>
       )}
       <h4>{t('versions.list')}</h4>
+      {/* A press on a line goes to that version after one question (LOR-33). */}
+      {listed.length > 1 && <p className="muted small">{t('versions.rollback')}</p>}
       <ul className="history">
-        {listed.map((item) => (
-          <li key={item.id}>
-            <div>
-              <b>{item.number}</b> {versionLabel(t, item.label)}
-              {item.id === version?.id && <span className="muted small"> · {t('versions.now')}</span>}
-              <div className="faint small">{date(item.created_at)}</div>
-            </div>
-          </li>
-        ))}
+        {listed.map((item) => {
+          const now = item.id === version?.id
+          return (
+            <li key={item.id}>
+              <button
+                className={`btn ghost version-pick${now ? ' active' : ''}`}
+                disabled={busy || now}
+                aria-current={now || undefined}
+                onClick={() => goTo(item)}
+              >
+                <span className="grow">
+                  <b>{item.number}</b> {versionLabel(t, item.label)}
+                  <span className="muted small version-date">{date(item.created_at)}</span>
+                </span>
+                {now && <span className="badge">{t('versions.now')}</span>}
+              </button>
+            </li>
+          )
+        })}
       </ul>
       <div className="row wrap">
-        {listed.length > 1 && (
-          <button className="btn" disabled={busy} onClick={() => setPicking(true)}>
-            {t('versions.rollback')}
-          </button>
-        )}
         <button className="btn ghost" disabled={busy} onClick={openLog}>
           {t('versions.history')}
         </button>
@@ -145,23 +150,6 @@ export default function VersionsPanel({ project, onChanged, onError }: Props) {
               </button>
             }
           />
-        </Modal>
-      )}
-
-      {picking && (
-        <Modal title={t('versions.goto.title')} onClose={() => setPicking(false)}>
-          <ul className="history">
-            {listed
-              .filter((item) => item.id !== version?.id)
-              .map((item) => (
-                <li key={item.id}>
-                  <button className="btn ghost version-pick" onClick={() => goTo(item)}>
-                    <b>{item.number}</b> {versionLabel(t, item.label)}
-                    <span className="faint small"> · {date(item.created_at)}</span>
-                  </button>
-                </li>
-              ))}
-          </ul>
         </Modal>
       )}
 

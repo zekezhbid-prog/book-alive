@@ -1009,6 +1009,20 @@ def test_a_long_stretch_marked_by_hand_becomes_an_episode(client, session, book,
     assert long.json()["episode_size"] == 2 and calls == [1]
 
 
+def test_a_title_from_the_text_is_never_cut_inside_a_word():
+    """LOR-28: a scene marked by hand is named by its first words, whole ones."""
+    short = splitting.title_from_text("Колесо скрипело.\n\nЛана ждала.")
+    assert short == "Колесо скрипело. Лана ждала."
+    # The limit falls inside the last word, and the comma before it goes too.
+    text = "а" * 29 + " " + "б" * 20 + ", " + "в" * 20
+    assert splitting.title_from_text(text) == "а" * 29 + " " + "б" * 20 + "…"
+    # A word ending exactly at the limit is kept whole.
+    exact = "а" * 29 + " " + "б" * 30
+    assert splitting.title_from_text(exact + " хвост") == exact + "…"
+    assert splitting.title_from_text("в" * 80) == "в" * 60 + "…"
+    assert splitting.title_from_text("") == ""
+
+
 def test_the_video_prompt_names_the_episode_references(session, book):
     """Owner's notes 30.11, item 104: the shared pictures of the episode go into the prompt's
     text too - who or what they show and that their look is kept - once, also after a change."""

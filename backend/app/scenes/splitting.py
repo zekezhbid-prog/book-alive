@@ -311,6 +311,19 @@ def _join_lead_ins(
     return joined
 
 
+TITLE_CHARS = 60
+
+
+def title_from_text(text: str) -> str:
+    """The first words of a stretch as its title, never cut inside a word (LOR-28)."""
+    line = " ".join(text.split())
+    if len(line) <= TITLE_CHARS:
+        return line
+    # One character more: a word that ends exactly at the limit stays whole.
+    words = line[: TITLE_CHARS + 1].rsplit(" ", 1)[0][:TITLE_CHARS]
+    return words.rstrip(" ,;:—–-") + "…"
+
+
 def mark_scene(session: Session, chapter: Chapter, start: int, end: int, title: str) -> Scene:
     """A scene the user marked in the reader. No model involved."""
     picked = paragraphs_of(chapter)[start : end + 1]
@@ -322,7 +335,7 @@ def mark_scene(session: Session, chapter: Chapter, start: int, end: int, title: 
         chapter_hash=chapter.content_hash,
         paragraph_from=start,
         paragraph_to=end,
-        title=title.strip()[:300] or text[:60].strip(),
+        title=title.strip()[:300] or title_from_text(text),
         summary="",
         vivid=False,
         origin="manual",

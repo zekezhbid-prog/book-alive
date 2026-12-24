@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import type { Project } from '../api'
 import { useI18n } from '../i18n'
 import { useSide, useView, type Side } from '../view'
@@ -24,6 +24,16 @@ export default function ProjectHeader({ project, children, chat }: Props) {
   const [side, setSide] = useSide(project.id)
   // The style is a step of the illustrator's work (references and frames wait for it).
   const illustrating = view === 'illustrator'
+  // A row of tabs wider than the screen starts at the open one, not at the first (LOR-26).
+  const tabs = useRef<HTMLElement>(null)
+  const { pathname } = useLocation()
+  useEffect(() => {
+    const row = tabs.current
+    const active = row?.querySelector('.tab.active')
+    if (!row || !active) return
+    const [box, tab] = [row.getBoundingClientRect(), active.getBoundingClientRect()]
+    row.scrollLeft += tab.left + tab.width / 2 - (box.left + box.width / 2)
+  }, [pathname, view])
   const slot = document.getElementById('topbar-slot')
   if (!slot) return null
   const base = `/projects/${project.id}`
@@ -50,7 +60,12 @@ export default function ProjectHeader({ project, children, chat }: Props) {
       <b className="book-title" title={project.title}>
         {project.title}
       </b>
-      <nav className="tabs">
+      <nav
+        className="tabs"
+        ref={tabs}
+        // Tabs left behind on the left: that edge fades too (castle.css).
+        onScroll={(e) => e.currentTarget.toggleAttribute('data-scrolled', e.currentTarget.scrollLeft > 4)}
+      >
         {/* The book tab also covers /chapters/:id, the others are exact sections. */}
         <NavLink to={base} end={false} className={({ isActive }) => tabClass(isActive && !isSection())}>
           <BookIcon />

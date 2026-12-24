@@ -158,6 +158,8 @@ export default function Book() {
                 onClick={() => setView(option)}
               >
                 {option === 'writer' ? <PenIcon /> : <ImageIcon />}
+                {/* The mode decides which tabs there are, so it is named (LOR-32). */}
+                <span className="view-label">{t(`book.view.${option}`)}</span>
               </button>
             ))}
           </div>

@@ -37,7 +37,7 @@
   --err: #e07b62;
 
   /* aged gold, without the mirror polish of the old theme */
-  --gold: linear-gradient(180deg, #f2dc9c 0%, #d9b363 24%, #b88834 52%, #8c6223 74%, #c79b4d 100%);
+  --gold: linear-gradient(180deg, #f2dc9c 0%, #d9b363 24%, #b88834 52%, #b08338 74%, #c79b4d 100%); /* dark text on it: 5:1 at the darkest band (LOR-24) */
   --gold-text: linear-gradient(180deg, #f6e5b0 0%, #dcb866 48%, #a5762f 100%);
   --gradient: linear-gradient(90deg, var(--accent), var(--accent-2));
   --glow: 0 0 0 transparent;
@@ -233,8 +233,8 @@ mark { background: rgba(220, 184, 102, 0.85); }
 }
 .chapter-link, .hit { border-radius: var(--radius-sm); }
 .chapter-link:hover, .hit:hover { background: rgba(255, 236, 200, 0.05); color: var(--text); }
-.nav-count { background: rgba(0, 0, 0, 0.35); color: var(--faint); opacity: 0.8; }
-.chapter-num { color: #6d6555; }
+.nav-count { background: rgba(0, 0, 0, 0.35); color: var(--faint); }
+.chapter-num { color: var(--faint); }
 .nav-list h4, .nav-list-head h4 { font-size: 15px; }
 .btn.nav-action {
   border-radius: var(--radius-sm); color: var(--accent);
@@ -318,7 +318,8 @@ mark { background: rgba(220, 184, 102, 0.85); }
 .reading { background: linear-gradient(180deg, rgba(10, 10, 10, 0.35), rgba(6, 6, 6, 0.55)); }
 /* A chapter is a page of the old book: parchment, dark ink, darkened edges. */
 article.chapter {
-  --text: #2c2114; --muted: #5b4930; --faint: #7d6a4c; --line: rgba(90, 64, 30, 0.25); --line-2: rgba(90, 64, 30, 0.35);
+  /* --muted and --faint: at least 4.5:1 on the parchment (LOR-24). */
+  --text: #2c2114; --muted: #4a3a22; --faint: #4f3e27; --line: rgba(90, 64, 30, 0.25); --line-2: rgba(90, 64, 30, 0.35);
   --accent: #8a5317; --accent-soft: rgba(138, 83, 23, 0.14); --accent-line: rgba(138, 83, 23, 0.4); --panel-2: rgba(120, 90, 50, 0.14);
   color: var(--text); max-width: 900px; padding: 44px 56px 64px; border-radius: 4px;
   background:
@@ -768,7 +769,9 @@ select option { background: #15130f; color: var(--text); }
 
 /* Design review 29.11, item 101: small things. */
 /* Editing a description does not change its letters. */
-.summary-edit { font-family: inherit; font-size: inherit; line-height: 1.6; }
+/* The type of `.chapter p`, in which the text is shown (LOR-40); the notes as in `.facts li`. */
+.input.prompt.summary-edit { font: 17px/1.7 var(--serif); }
+.author-notes textarea.input { font-size: 17px; }
 /* The "vivid scenes" chip a size larger. */
 .nav-toggle { font-size: 13px; padding: 5px 12px; min-height: 30px; }
 /* "Create new": no sigil under the caption. */
@@ -994,6 +997,42 @@ p.lacks { font: 14px/1.5 var(--sans); color: var(--muted); }
   .guide-dots { gap: 5px; flex: 1 1 auto; justify-content: center; min-width: 0; }
   .guide-dots button { width: 9px; height: 9px; }
   .guide-nav .btn { padding: 8px 12px; flex: none; }
+}
+/* LOR-33: a version is a line to press; the current one is lit and cannot be pressed. */
+.btn.version-pick { white-space: normal; font-family: var(--sans); font-weight: 400; color: var(--text); }
+.version-pick:disabled { opacity: 1; }
+.version-date { display: block; }
+.history li > .version-pick { min-height: 44px; }
+/* LOR-32: the writer / illustrator switch is named: a small word under each icon. Between 901
+   and 1099 px the bar has no room for it, the tooltip stays. */
+.topbar .segmented.icons button { flex-direction: column; gap: 1px; }
+.view-label { font: 600 11px/1.1 var(--sans); }
+@media (min-width: 901px) and (max-width: 1099px) { .view-label { display: none; } }
+
+@media (max-width: 900px) {
+  /* LOR-17: the checklist and versions cover the screen, like the chat, instead of opening
+     under the chapter; the cross stays in the corner. */
+  .workspace > .side { position: fixed; inset: 0; z-index: 50; min-height: 0; border-top: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .workspace > .side > .side-close { position: fixed; }
+  html:has(.workspace.with-side), body:has(.workspace.with-side) { overflow: hidden; }
+  /* LOR-26: tabs scrolled away on the left fade like those on the right. */
+  .topbar .tabs[data-scrolled] {
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 40px, #000 calc(100% - 40px), transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0, #000 40px, #000 calc(100% - 40px), transparent 100%);
+  }
+  /* LOR-30: a finished book opened with no chapter has only the list on the page: unfolded. */
+  .workspace.reading-closed .nav-list > nav { display: flex; max-height: none; }
+  .workspace.reading-closed .nav-list-toggle { display: none; }
+}
+@media (max-width: 640px) {
+  /* LOR-17: the writer's six tabs stand in two rows, so the checklist and versions are in sight. */
+  .topbar .tabs:has(.tool-tab) { flex-wrap: wrap; height: auto; padding-right: 0; -webkit-mask-image: none; mask-image: none; }
+  .topbar .tabs:has(.tool-tab) .tab { flex: 1 1 33%; justify-content: center; height: 44px; padding: 0 4px; }
+  /* LOR-29: the rest of the small targets, 44 px. */
+  .topbar .segmented button, .nav-toggle, .topbar .book-search .input, .account-menu a, .account-menu button { min-height: 44px; }
+  .chip button { min-width: 44px; min-height: 44px; }
+  .btn.icon-btn.row-action { width: 44px; height: 44px; min-width: 44px; }
+  .chapter-row-actions { padding: 0; }
 }
 /* 05.12, item 164: a confirmation ("Delete?") is always in front, also over a check window,
    which is put into the page after it. */

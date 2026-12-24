@@ -450,7 +450,8 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
 
   return (
     <>
-      <div className="row">
+      {/* `card-head`: on a phone the name takes a line of its own under the icons (LOR-28). */}
+      <div className="row card-head">
         <h1 className="entity-name grow">{scene.title || t('book.untitled')}</h1>
         {/* The owner's own star: liked or confirmed (owner's notes 30.11, item 118). */}
         <IconButton
