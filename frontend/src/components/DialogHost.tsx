@@ -31,6 +31,7 @@ function Ask({ request, onClose }: { request: DialogRequest; onClose: (answer: s
   const input = useRef<HTMLInputElement>(null)
   const ok = useRef<HTMLButtonElement>(null)
   useEffect(() => {
+    if (request.focusNo) return // the "no" button has autoFocus
     if (request.text === null) ok.current?.focus()
     else input.current?.select()
   }, [request])
@@ -48,6 +49,7 @@ function Ask({ request, onClose }: { request: DialogRequest; onClose: (answer: s
       <ModalActions
         onCancel={() => onClose(null)}
         cancelLabel={request.no}
+        cancelFocus={request.focusNo}
         main={
           <button ref={ok} className="btn primary">
             {request.yes || t(request.danger ? 'app.delete' : 'app.ok')}

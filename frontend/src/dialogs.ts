@@ -13,6 +13,8 @@ export interface DialogRequest {
   no?: string
   /** A deletion: the main button is red (design review 29.11, item 93). */
   danger?: boolean
+  /** The focus starts on "no", so a stray Enter loses nothing (LOR-18). */
+  focusNo?: boolean
   resolve: (answer: string | boolean | null) => void
 }
 
@@ -24,7 +26,10 @@ export function setDialogHost(handler: typeof show) {
 }
 
 /** Asks a yes/no question; resolves true on OK (or on `labels.yes`). */
-export function ask(message: string, labels: { yes?: string; no?: string; danger?: boolean } = {}): Promise<boolean> {
+export function ask(
+  message: string,
+  labels: { yes?: string; no?: string; danger?: boolean; focusNo?: boolean } = {},
+): Promise<boolean> {
   return new Promise((resolve) => {
     if (!show) return resolve(window.confirm(message))
     show({ message, text: null, ...labels, resolve: (answer) => resolve(answer === true) })

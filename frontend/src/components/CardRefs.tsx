@@ -4,6 +4,7 @@ import { useI18n } from '../i18n'
 import { RefThumbs } from './DrawDialog'
 import IconButton from './IconButton'
 import { PlusIcon } from './icons'
+import Overlay from './Overlay'
 
 export interface CardRef {
   entity_id: string
@@ -106,8 +107,7 @@ function CardPicturePicker({
   }, [projectId, card.entity_id])
   const toggle = (id: string) => setTicked((now) => (now.includes(id) ? now.filter((i) => i !== id) : [...now, id]))
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog stack scroll card-picker">
+    <Overlay onClose={onClose} className="stack scroll card-picker">
         <div className="row">
           <h3 className="grow">{t('refs.pick.title', { name: card.name })}</h3>
           <IconButton label={t('app.close')} small onClick={onClose}>
@@ -141,7 +141,6 @@ function CardPicturePicker({
             {t('refs.pick.done')}
           </button>
         </div>
-      </div>
-    </div>
+      </Overlay>
   )
 }

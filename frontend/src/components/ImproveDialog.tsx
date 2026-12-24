@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { Entity, EntityBrief, ImproveRequest } from '../api'
 import { useI18n } from '../i18n'
 import { MicButton } from './MicButton'
+import Overlay from './Overlay'
 
 // Выбор карточек одного типа. Порядок списка определяет приоритет при равенстве.
 function MergePicker({ cards, selected, onChange }: {
@@ -103,8 +104,7 @@ export function ImproveDialog({
     merge_only: mergeOnly,
   })
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog stack improve-dialog">
+    <Overlay onClose={onClose} className="stack improve-dialog">
         <h2>{t('improve.title', { name: entity.name })}</h2>
         <p className="muted">{t('improve.hint')}</p>
         <label className="stack">
@@ -152,7 +152,6 @@ export function ImproveDialog({
             {t('improve.start')}
           </button>
         </div>
-      </div>
-    </div>
+      </Overlay>
   )
 }

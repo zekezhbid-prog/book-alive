@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api, type Scene, type SceneExportOptions } from '../api'
 import { errorText, useI18n } from '../i18n'
 import { DownloadIcon } from './icons'
 import IconButton from './IconButton'
+import Overlay from './Overlay'
 
 const ASPECTS: SceneExportOptions['aspect'][] = ['16:9', '9:16', '1:1']
 const DURATIONS = [5, 10, 15, 20, 30, 45, 60]
@@ -38,12 +39,6 @@ export default function SceneExport({ scene, onClose }: { scene: Scene; onClose:
   const set = <K extends keyof SceneExportOptions>(key: K, value: SceneExportOptions[K]) =>
     setOptions((had) => ({ ...had, [key]: value }))
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [busy, onClose])
-
   const start = async () => {
     setBusy(true)
     setError('')
@@ -62,8 +57,7 @@ export default function SceneExport({ scene, onClose }: { scene: Scene; onClose:
   }
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="dialog scene-export stack">
+    <Overlay onClose={onClose} closable={!busy} className="scene-export stack">
         <div className="row">
           <h2 className="grow">{t('export.title')}</h2>
           <IconButton label={t('app.close')} small disabled={busy} onClick={onClose}>
@@ -132,7 +126,6 @@ export default function SceneExport({ scene, onClose }: { scene: Scene; onClose:
             {busy ? t('export.busy') : t('export.start')}
           </button>
         </div>
-      </div>
-    </div>
+      </Overlay>
   )
 }

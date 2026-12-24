@@ -1,4 +1,35 @@
-import type { Angle, ImageInfo, Variant } from '../api'
+import type { Angle, EntityKind, ImageInfo, RefLine, Variant } from '../api'
+import type { MessageKey } from '../i18n'
+
+// The first picture of a place or object, when it has none (owner's answers 27.11).
+export const FIRST_NOTE: Record<EntityKind, string> = {
+  character: '',
+  location: 'A general view of the whole place, seen from a distance.',
+  item: 'The whole object seen from the front, on a plain background.',
+}
+
+// A place or object without its general picture: a few ways to see it first (owner's notes
+// 27.11, item 44); each is the general picture, drawn from another side.
+export const FIRST_CHOICES: Record<EntityKind, { label: MessageKey; note: string }[]> = {
+  character: [],
+  location: [
+    { label: 'ref.first.location.far', note: FIRST_NOTE.location },
+    { label: 'ref.first.location.inside', note: 'The place seen from inside, at eye level, close enough to show its details.' },
+    { label: 'ref.first.location.above', note: 'The whole place seen from above, at a high angle.' },
+  ],
+  item: [
+    { label: 'ref.first.item.front', note: FIRST_NOTE.item },
+    { label: 'ref.first.item.side', note: 'The whole object seen from the side, on a plain background.' },
+    { label: 'ref.first.item.angle', note: 'The whole object seen at three quarters, slightly from above, on a plain background.' },
+  ],
+}
+
+/** Lines left from a deleted picture are not shown (owner's notes 28.11, item 66): the
+ * picture itself once it is gone, and the "Delete: <view>" note older dialogues still keep. */
+export function hiddenLine(m: RefLine): boolean {
+  if ((m.kind === 'image' || m.kind === 'upload') && !m.image_url) return true
+  return m.role === 'user' && m.kind === 'text' && /^(Удалить|Delete): /.test(m.text)
+}
 
 // A base set is drawn face first: that picture becomes the reference for the rest.
 const FULL_ORDER: Angle[] = [

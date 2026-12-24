@@ -17,6 +17,7 @@ export function MicButton({
   const [state, setState] = useState<'idle' | 'recording' | 'busy'>('idle')
   const recorder = useRef<MediaRecorder | null>(null)
   const mounted = useRef(false)
+  const button = useRef<HTMLButtonElement>(null)
   const pending = useRef(false)
   const started = useRef(0)
   const [seconds, setSeconds] = useState(0)
@@ -92,8 +93,11 @@ export function MicButton({
         ({ text }) => {
           if (!mounted.current) return
           setState('idle')
-          if (text.trim()) onText(text.trim())
-          else onError(t('voice.empty'))
+          if (text.trim()) {
+            onText(text.trim())
+            // The window around the button learns that text appeared (it asks before dropping it).
+            button.current?.dispatchEvent(new Event('input', { bubbles: true }))
+          } else onError(t('voice.empty'))
         },
         () => {
           if (!mounted.current) return
@@ -118,6 +122,7 @@ export function MicButton({
   const label = t(state === 'recording' ? 'voice.stop' : state === 'busy' ? 'voice.busy' : 'voice.record')
   return (
     <button
+      ref={button}
       type="button"
       className={`btn ghost icon mic${state === 'recording' ? ' recording' : ''}`}
       title={label}

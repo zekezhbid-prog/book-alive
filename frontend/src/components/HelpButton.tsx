@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useI18n } from '../i18n'
 import { QuestionIcon } from './icons'
 import IconButton from './IconButton'
+import Overlay from './Overlay'
 
 interface Props {
   title: string
@@ -25,11 +26,7 @@ export function HelpButton({ title, paragraphs }: Props) {
         <QuestionIcon />
       </IconButton>
       {open && (
-        <div
-          className="overlay help-overlay"
-          onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}
-        >
-          <div className="dialog help-dialog" role="dialog" aria-label={title}>
+        <Overlay onClose={() => setOpen(false)} className="help-dialog" overlayClassName="help-overlay" label={title}>
             <div className="row">
               <h3 className="grow">{title}</h3>
               <IconButton
@@ -44,8 +41,7 @@ export function HelpButton({ title, paragraphs }: Props) {
                 <p key={text}>{text}</p>
               ))}
             </div>
-          </div>
-        </div>
+          </Overlay>
       )}
     </>
   )

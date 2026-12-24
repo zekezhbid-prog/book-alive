@@ -5,6 +5,7 @@ import { api, type EntityKind, type Estimate, type Project, type Run } from '../
 import AiNotice from './AiNotice'
 import SelectAll from './SelectAll'
 import { errorText, useI18n } from '../i18n'
+import Overlay from './Overlay'
 
 interface DialogProps {
   /** False when no text model is chosen: the dialog says so and "Start" stays off. */
@@ -91,8 +92,7 @@ export function RunDialog({ aiReady, project, kind, initial, onClose, onStarted 
   const number = (n: number) => n.toLocaleString()
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog stack">
+    <Overlay onClose={onClose} className="stack">
         <h2>{t(`entities.find.${kind}`)}</h2>
         <div className="stack">
           {[false, true].map((value) => (
@@ -175,7 +175,6 @@ export function RunDialog({ aiReady, project, kind, initial, onClose, onStarted 
             {t('run.start')}
           </button>
         </div>
-      </div>
-    </div>
+      </Overlay>
   )
 }

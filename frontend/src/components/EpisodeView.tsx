@@ -9,6 +9,7 @@ import FoldHead from './FoldHead'
 import { DownloadIcon, PlusIcon } from './icons'
 import IconButton from './IconButton'
 import { MissingLinks } from './MissingLinks'
+import Overlay from './Overlay'
 
 interface Props {
   projectId: string
@@ -252,8 +253,7 @@ function PicturePicker({ projectId, taken, onPick, onClose }: { projectId: strin
     }
   }, [projectId, taken])
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog stack scroll">
+    <Overlay onClose={onClose} className="stack scroll">
         <div className="row">
           <h3 className="grow">{t('episode.refs.pick')}</h3>
           <IconButton label={t('app.close')} small onClick={onClose}>
@@ -269,7 +269,6 @@ function PicturePicker({ projectId, taken, onPick, onClose }: { projectId: strin
             </button>
           ))}
         </div>
-      </div>
-    </div>
+      </Overlay>
   )
 }

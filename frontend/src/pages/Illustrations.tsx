@@ -28,6 +28,7 @@ import { ask, askDelete } from '../dialogs'
 import IconButton from '../components/IconButton'
 import DrawNotice, { DefaultDrawNotice } from '../components/DrawNotice'
 import { useDrawing } from '../components/useDrawing'
+import Overlay from '../components/Overlay'
 
 /**
  * The "Pictures" section: illustrations of the book as a board of cards. A card is added by
@@ -463,8 +464,7 @@ function BookPicker({ project, onPick, onClose }: PickerProps) {
   const [chapter, setChapter] = useState<ChapterBrief | null>(null)
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog stack scroll">
+    <Overlay onClose={onClose} className="stack scroll">
         <div className="row">
           {chapter && (
             <IconButton label={t('images.pick.back')} small onClick={() => setChapter(null)}>
@@ -495,7 +495,6 @@ function BookPicker({ project, onPick, onClose }: PickerProps) {
             }
           />
         )}
-      </div>
-    </div>
+      </Overlay>
   )
 }

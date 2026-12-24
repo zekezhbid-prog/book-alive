@@ -4,6 +4,7 @@ import { useI18n } from '../i18n'
 import { CloseIcon } from './icons'
 import { FoldMark } from './FoldHead'
 import IconButton from './IconButton'
+import Overlay from './Overlay'
 
 interface Props {
   title: string
@@ -17,8 +18,7 @@ interface Props {
 export default function CheckWindow({ title, onClose, children }: Props) {
   const { t } = useI18n()
   return createPortal(
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog stack scroll check-window">
+    <Overlay onClose={onClose} className="stack scroll check-window">
         <div className="row">
           <h2 className="grow">{title}</h2>
           <IconButton label={t('app.close')} small onClick={onClose}>
@@ -26,8 +26,7 @@ export default function CheckWindow({ title, onClose, children }: Props) {
           </IconButton>
         </div>
         {children}
-      </div>
-    </div>,
+      </Overlay>,
     document.body,
   )
 }

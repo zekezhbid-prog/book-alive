@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { api, type BookNumbers, type ChapterNumbers, type Project } from '../api'
 import { errorText, useI18n, type MessageKey } from '../i18n'
+import Overlay from './Overlay'
 
 interface Props {
   project: Project
@@ -70,12 +71,6 @@ function StatsDialog({ project, onClose }: { project: Project; onClose: () => vo
   useEffect(() => {
     api.reviewStats(project.id).then(setData, (e) => setError(errorText(t, e)))
   }, [project.id, t])
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-
   const chapters = useMemo(() => data?.chapters ?? [], [data])
   const usual = useMemo(
     () => ({
@@ -136,8 +131,7 @@ function StatsDialog({ project, onClose }: { project: Project; onClose: () => vo
   )
 
   return createPortal(
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog stack scroll stats-dialog">
+    <Overlay onClose={onClose} className="stack scroll stats-dialog">
         <div className="row">
           <h2>{t('stats.title')}</h2>
           <span className="spacer" />
@@ -242,8 +236,7 @@ function StatsDialog({ project, onClose }: { project: Project; onClose: () => vo
             </div>
           </>
         )}
-      </div>
-    </div>,
+      </Overlay>,
     document.body,
   )
 }

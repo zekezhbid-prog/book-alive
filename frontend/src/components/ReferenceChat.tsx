@@ -11,18 +11,29 @@ import {
   type Variant,
 } from '../api'
 import { askDelete } from '../dialogs'
-import { errorText, useI18n, type MessageKey } from '../i18n'
+import { errorText, useI18n } from '../i18n'
 import { useShowPrompt } from '../showPrompt'
 import { useTwoLang } from '../twoLang'
 import { HelpButton } from './HelpButton'
-import { CheckIcon, CopyIcon, PaperclipIcon, RefreshIcon } from './icons'
-import { zoomLink } from './Lightbox'
+import { PaperclipIcon } from './icons'
 import { Composer } from './Composer'
-import { Bubble, DialogLog, DrawnPicture, LangSwitch, PromptFold, RefFold } from './DrawDialog'
-import { latest, orderOf, padTo } from './refViews'
+import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold } from './DrawDialog'
+import {
+  RefBusyLine,
+  RefCurrentPrompt,
+  RefDoneViews,
+  RefEditBar,
+  RefLooksOffer,
+  RefOffer,
+  RefPendingChoices,
+  RefUploadPick,
+  type RefBusy,
+} from './RefChatParts'
+import { FIRST_CHOICES, FIRST_NOTE, hiddenLine, latest, orderOf, padTo } from './refViews'
 import IconButton from './IconButton'
 import DrawNotice from './DrawNotice'
 import { useDrawing } from './useDrawing'
+import Overlay from './Overlay'
 
 interface Props {
   projectId: string
@@ -40,31 +51,6 @@ interface Props {
   editId?: string
 }
 
-// The first picture of a place or object, when it has none (owner's answers 27.11).
-const FIRST_NOTE: Record<EntityKind, string> = {
-  character: '',
-  location: 'A general view of the whole place, seen from a distance.',
-  item: 'The whole object seen from the front, on a plain background.',
-}
-
-// A place or object without its general picture: a few ways to see it first (owner's notes
-// 27.11, item 44); each is the general picture, drawn from another side.
-const FIRST_CHOICES: Record<EntityKind, { label: MessageKey; note: string }[]> = {
-  character: [],
-  location: [
-    { label: 'ref.first.location.far', note: FIRST_NOTE.location },
-    { label: 'ref.first.location.inside', note: 'The place seen from inside, at eye level, close enough to show its details.' },
-    { label: 'ref.first.location.above', note: 'The whole place seen from above, at a high angle.' },
-  ],
-  item: [
-    { label: 'ref.first.item.front', note: FIRST_NOTE.item },
-    { label: 'ref.first.item.side', note: 'The whole object seen from the side, on a plain background.' },
-    { label: 'ref.first.item.angle', note: 'The whole object seen at three quarters, slightly from above, on a plain background.' },
-  ],
-}
-
-type Busy = '' | 'prompt' | 'image' | 'upload' | 'variants' | 'views'
-
 /**
  * The card's references as a dialogue, like the "Pictures" section (owner's notes 27.11, item
  * 19): the window offers the next view, collects the prompt (shown as a step that unfolds,
@@ -78,7 +64,7 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
   const [lines, setLines] = useState<RefLine[] | null>(null)
   const [text, setText] = useState('')
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState<Busy>('')
+  const [busy, setBusy] = useState<RefBusy>('')
   // The English prompt; the step that shows it can be edited while it waits for "Draw".
   const [prompt, setPrompt] = useState('')
   const [promptReady, setPromptReady] = useState(false)
@@ -137,12 +123,6 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' })
   }, [lines, busy, pending, promptReady, upload, found, fixing])
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, busy])
-
   const twoLang = useTwoLang(entityId, prompt, setPrompt, true, setError)
   const showPrompt = useShowPrompt()
   const variant = variants.find((v) => v.key === variantKey) ?? null
@@ -652,42 +632,17 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
     if (m.kind === 'prompt') {
       const title = `${t('ref.prompt')}${m.view ? ` · ${viewLabel(m.view)}` : ''}`
       if (!(n === lastPrompt && promptReady && !pending)) return <PromptFold key={`old-${n}`} title={title} text={m.prompt} projectId={projectId} />
-      // The prompt waiting for "Draw": plain text across the line, the language switch, "build
-      // again" and "copy" on the right of its title (owner's notes 27.11, items 37, 39, 44).
-      // Typed words change it.
-      const showLocal = twoLang.both && half === 'local' && twoLang.local.trim() !== ''
+      // The prompt waiting for "Draw"; typed words change it.
       return (
-        <PromptFold
+        <RefCurrentPrompt
           key={`current-${n}`}
           title={title}
-          startOpen
-          tools={
-            <>
-              <LangSwitch local={half === 'local'} onLocal={(on) => setHalf(on ? 'local' : 'english')} />
-              <IconButton
-                label={t('ref.collect.again')} small
-                disabled={off}
-                onClick={() => collect()}
-              >
-                <RefreshIcon />
-              </IconButton>
-              <IconButton
-                label={t('generate.copy')} small
-                onClick={() => navigator.clipboard.writeText(prompt)}
-              >
-                <CopyIcon />
-              </IconButton>
-            </>
-          }
-          // The language marked in the switch from the first moment (item 64): while the
-          // local half is being made, a "translating" line instead of the English text.
-          body={
-            twoLang.both && half === 'local' && !showLocal && twoLang.waiting ? (
-              <p className="chat-progress">{t('generate.prompt.translating')}</p>
-            ) : (
-              <p className="prompt-full">{showLocal ? twoLang.local : prompt}</p>
-            )
-          }
+          prompt={prompt}
+          twoLang={twoLang}
+          half={half}
+          onHalf={setHalf}
+          off={off}
+          onAgain={() => collect()}
         />
       )
     }
@@ -700,94 +655,21 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
 
   // The window's own turn: what it offers now, with the buttons to answer.
   const live = (): ReactNode => {
-    if (busy)
-      return (
-        <p className="chat-progress">
-          {t(
-            busy === 'prompt'
-              ? 'generate.prompt.busy'
-              : busy === 'image'
-                ? 'generate.image.busy'
-                : busy === 'upload'
-                  ? 'gallery.uploading'
-                  : busy === 'variants'
-                    ? 'variants.finding'
-                    : 'views.finding',
-          )}
-        </p>
-      )
-    if (found)
-      return (
-        <div className="stack variant-offer">
-          <p>{t('variants.found', { n: found.length })}</p>
-          {found.map((v) => (
-            <div key={v.key} className="row">
-              <span className="grow small">
-                <b>{v.label}</b> · {t(`variants.shape.${v.shape}`)} — {v.description}
-              </span>
-              <IconButton
-                label={t('app.delete')} small
-                onClick={() => setFound(found.filter((x) => x.key !== v.key))}
-              >
-                ✕
-              </IconButton>
-            </div>
-          ))}
-          <div className="row wrap">
-            <button className="btn primary small" onClick={keepLooks}>
-              <CheckIcon />
-              {t('generate.face.apply')}
-            </button>
-            <button className="btn ghost small" onClick={() => setFound(null)}>
-              {t('app.cancel')}
-            </button>
-          </div>
-        </div>
-      )
-    if (upload)
-      return (
-        <>
-          <p>{t('ref.upload.ask')}</p>
-          <div className="quick-replies">
-            {uploadViews.map((view) => (
-              <button key={view || 'free'} className="quick-reply" onClick={() => placeUpload(view)}>
-                {viewLabel(view)}
-              </button>
-            ))}
-            <button className="quick-reply dim" onClick={() => placeUpload(null)}>
-              {t('ref.upload.sample')}
-            </button>
-          </div>
-        </>
-      )
+    if (busy) return <RefBusyLine busy={busy} />
+    if (found) return <RefLooksOffer found={found} onChange={setFound} onKeep={keepLooks} />
+    if (upload) return <RefUploadPick views={uploadViews} viewLabel={viewLabel} onPick={placeUpload} />
     if (pending)
       return (
-        <>
-          {fixing && <p>{t('ref.fix.ask')}</p>}
-          {/* The next views as links, just their names; a press draws it. A remark on this
-              picture is typed in the field; the bin removes it (owner's notes 27.11, item 38). */}
-          <div className="quick-replies">
-            {/* OK keeps the picture, Cancel takes it away (owner's notes 28.11, item 47); the
-                next views beside them still draw at once. */}
-            <button className="quick-reply" onClick={() => void accept()}>
-              {t('scene.chat.ok')}
-            </button>
-            <button className="quick-reply dim" onClick={() => void drop()}>
-              {t('app.cancel')}
-            </button>
-            {stepChoices.length > 0 ? (
-              stepChoices.slice(0, 6).map((view) => (
-                <button key={view} className="quick-reply" disabled={!canDraw} onClick={() => goOn(view)}>
-                  {viewLabel(view)}
-                </button>
-              ))
-            ) : (
-              <button className="quick-reply" onClick={() => goOn()}>
-                {stepLook ? t('generate.step.next_look', { look: stepLook.label }) : t('generate.step.done')}
-              </button>
-            )}
-          </div>
-        </>
+        <RefPendingChoices
+          fixing={fixing}
+          views={stepChoices}
+          nextLook={stepLook}
+          canDraw={canDraw}
+          viewLabel={viewLabel}
+          onAccept={() => void accept()}
+          onDrop={() => void drop()}
+          onGoOn={goOn}
+        />
       )
     // While the prompt in the reader's language is still being written, no "Draw" and no
     // "Cancel" yet (owner's notes 05.12, item 156).
@@ -819,58 +701,36 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
       )
     }
     const offerText = t(bases.length ? 'ref.offer.pick' : 'ref.offer.start')
+    const choices = first
+      ? FIRST_CHOICES[kind].map((c) => ({
+          key: c.label,
+          label: t(c.label),
+          onPick: () => void collect('', '', c.note, keep(offerText, t(c.label))),
+        }))
+      : offerViews.map((view) => ({
+          key: view,
+          label: viewLabel(view),
+          onPick: () => {
+            setNextView(view)
+            void collect('', view, '', keep(offerText, viewLabel(view)))
+          },
+        }))
     return (
-      <>
-        <p>{offerText}</p>
-        {refLooks.length > 0 && (
-          <div className="row wrap" title={t('variants.ref.hint')}>
-            <span className="small muted">{t('variants.ref')}</span>
-            {refLooks.map((v) => (
-              <button
-                key={v.key}
-                className={`chip ${refLook === v.key ? 'active' : ''}`}
-                onClick={() => setRefLook(refLook === v.key ? '' : v.key)}
-              >
-                {v.label}
-              </button>
-            ))}
-          </div>
-        )}
-        {/* About six views as links at once; a press collects the prompt (item 37). */}
-        <div className="quick-replies">
-          {first
-            ? FIRST_CHOICES[kind].map((c) => (
-                <button
-                  key={c.label}
-                  className="quick-reply"
-                  onClick={() => void collect('', '', c.note, keep(offerText, t(c.label)))}
-                >
-                  {t(c.label)}
-                </button>
-              ))
-            : offerViews.map((view) => (
-                <button
-                  key={view}
-                  className="quick-reply"
-                  onClick={() => {
-                    setNextView(view)
-                    void collect('', view, '', keep(offerText, viewLabel(view)))
-                  }}
-                >
-                  {viewLabel(view)}
-                </button>
-              ))}
-          {samples.length > 0 && <span className="faint small">{t('ref.samples', { n: samples.length })}</span>}
-        </div>
-      </>
+      <RefOffer
+        text={offerText}
+        refLooks={refLooks}
+        refLook={refLook}
+        onRefLook={setRefLook}
+        choices={choices}
+        samples={samples.length}
+      />
     )
   }
 
   const liveLine = busy ? null : live()
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="dialog ref-chat">
+    <Overlay onClose={onClose} closable={!busy} className="ref-chat">
         <div className="row">
           <h2 className="grow">{name ? t('ref.title.of', { name }) : t('ref.title')}</h2>
           <HelpButton
@@ -896,29 +756,7 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
             ))}
           </div>
         )}
-        {doneViews.length > 0 && (
-          <div className="ref-done">
-            {doneViews.map((made, n) => (
-              <a
-                key={made.id}
-                title={viewLabel(made.angle)}
-                {...zoomLink(
-                  doneViews.map((d) => d.url),
-                  n,
-                  {
-                    captions: doneViews.map((d) => viewLabel(d.angle)),
-                    actions: [
-                      { label: t('ref.edit'), onClick: (at) => startEdit(doneViews[at]) },
-                      { label: t('app.delete'), onClick: (at) => removeView(doneViews[at]) },
-                    ],
-                  },
-                )}
-              >
-                <img src={made.url} alt={viewLabel(made.angle)} loading="lazy" />
-              </a>
-            ))}
-          </div>
-        )}
+        <RefDoneViews views={doneViews} viewLabel={viewLabel} onEdit={startEdit} onDelete={removeView} />
         {/* From the opening of the window, before any prompt is written. */}
         <DrawNotice drawing={drawing} />
         <DialogLog className="ref-tape" endRef={end}>
@@ -949,26 +787,14 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
           onChange={(e) => putIn(e.target.files)}
         />
         {editing && (
-          <div className="ref-attach">
-            {editing.attached ? (
-              <>
-                <img src={editing.image.url} alt="" />
-                <span className="grow small">{t('ref.edit.attached', { view: viewLabel(editing.image.angle) })}</span>
-                <IconButton
-                  label={t('ref.edit.detach')} small
-                  disabled={off}
-                  onClick={() => setEditing({ ...editing, attached: false })}
-                >
-                  ✕
-                </IconButton>
-              </>
-            ) : (
-              <span className="grow small muted">{t('ref.edit.detached', { view: viewLabel(editing.image.angle) })}</span>
-            )}
-            <button className="quick-reply" disabled={off} onClick={() => setEditing(null)}>
-              {t('ref.edit.stop')}
-            </button>
-          </div>
+          <RefEditBar
+            image={editing.image}
+            attached={editing.attached}
+            viewLabel={viewLabel}
+            off={off}
+            onDetach={() => setEditing({ ...editing, attached: false })}
+            onStop={() => setEditing(null)}
+          />
         )}
         {/* The same field as in every dialogue (owner's notes 27.11, items 21 and 30). */}
         <Composer
@@ -998,14 +824,6 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
             </IconButton>
           }
         />
-      </div>
-    </div>
+      </Overlay>
   )
-}
-
-/** Lines left from a deleted picture are not shown (owner's notes 28.11, item 66): the
- * picture itself once it is gone, and the "Delete: <view>" note older dialogues still keep. */
-function hiddenLine(m: RefLine): boolean {
-  if ((m.kind === 'image' || m.kind === 'upload') && !m.image_url) return true
-  return m.role === 'user' && m.kind === 'text' && /^(Удалить|Delete): /.test(m.text)
 }

@@ -453,7 +453,8 @@ article.chapter .btn.primary.floating, .btn.primary.floating:hover {
   .workspace.reading-open > .reading > article.chapter > .chapter-tools { flex-shrink: 0; }
   .workspace.reading-open .chapter-scroll {
     flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
-    margin: 0 -24px; padding: 0 24px 48px;
+    /* LOR-27: the last lines scroll clear of the chat button (46 px high, 24 px from the bottom). */
+    margin: 0 -24px; padding: 0 24px 88px;
   }
 }
 @media (max-width: 900px) {
@@ -468,7 +469,10 @@ article.chapter .btn.primary.floating, .btn.primary.floating:hover {
   /* Item 24: the page under the still window never scrolls, so a phone's toolbar does not
      slide away and drag the window down with it. */
   html:has(.workspace.reading-open), body:has(.workspace.reading-open) { overflow: hidden; overscroll-behavior: none; }
-  .chapter-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 36px; }
+  /* The chapter is fixed and gives the page no height; without it the page cuts the search results. */
+  body:has(.workspace.reading-open) { min-height: 100vh; min-height: 100dvh; }
+  /* LOR-27: the last lines scroll clear of the chat button (44 px, 16 px from the bottom). */
+  .chapter-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 80px; }
   .chapter-bar {
     gap: 2px; padding: 6px 10px;
     background: var(--tex-parchment) center / 420px;
@@ -957,6 +961,33 @@ p.lacks { font: 14px/1.5 var(--sans); color: var(--muted); }
   .topbar .tab svg { display: none; }
   .topbar .tab { padding: 0 9px; }
   .topbar .book-search { min-width: 120px; }
+}
+/* LOR-23: on a computer a long book title gives way first, then the tabs (they scroll
+   sideways), so the search keeps its place left of the account button at any width. */
+@media (min-width: 901px) {
+  .topbar .book-title { flex: 0 1000 auto; min-width: 80px; }
+  .topbar .tabs { flex: 0 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .topbar .tabs::-webkit-scrollbar { display: none; }
+  .topbar .tab { flex: none; }
+  .topbar .book-search { flex: 0 1 180px; min-width: 140px; }
+  .topbar .account { flex: none; }
+}
+/* LOR-23: from 901 to 1279 px the tabs need the room, so nothing is hidden or scrolled: the mark
+   shrinks to its own width, the book title is left out (the list on the left names the book),
+   and the search is a 38px icon that opens over the bar while it has focus. */
+@media (min-width: 901px) and (max-width: 1279px) {
+  .topbar .brand { width: auto; margin-left: 0; }
+  .topbar .book-title { display: none; }
+  .topbar .tabs { margin-left: 0; overflow: visible; }
+  /* The whole box opens to the left (the negative margin keeps its place in the row at 38px),
+     so the magnifier and the text sit in it as in any other search field. */
+  .topbar .book-search { flex: none; z-index: 2; width: 38px; min-width: 38px; height: 38px; }
+  .topbar .book-search:focus-within { width: 260px; margin-left: -222px; }
+  .topbar .book-search .input { height: 38px; }
+  .topbar .book-search:focus-within .input { background: #0c0b08; }
+  .topbar .book-search:not(:focus-within) .input { padding: 0; cursor: pointer; color: transparent; }
+  .topbar .book-search:not(:focus-within) .input::placeholder { color: transparent; }
+  .topbar .book-search:not(:focus-within) .input::-webkit-search-cancel-button { display: none; }
 }
 /* 05.12, item 145: twelve slides - the dots get smaller on a phone so "Next" keeps its room. */
 @media (max-width: 640px) {

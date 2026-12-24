@@ -5,6 +5,7 @@ import { api, type ChapterBrief, type SceneProposal } from '../api'
 import AiNotice, { useTextModelReady } from './AiNotice'
 import { ProposalList } from './SceneProposals'
 import { errorText, useI18n } from '../i18n'
+import Overlay from './Overlay'
 
 interface SplitProps {
   chapters: ChapterBrief[]
@@ -32,8 +33,7 @@ export function SplitDialog({ chapters, initialChapterId, onClose, onDone }: Spl
     }
   }
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog stack scroll">
+    <Overlay onClose={onClose} className="stack scroll">
         <h2>{t('tiles.scene.split')}</h2>
         <label className="field">
           {t('tiles.scene.split.chapter')}
@@ -63,7 +63,6 @@ export function SplitDialog({ chapters, initialChapterId, onClose, onDone }: Spl
             </button>
           </div>
         )}
-      </div>
-    </div>
+      </Overlay>
   )
 }

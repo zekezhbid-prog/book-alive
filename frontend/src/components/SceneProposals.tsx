@@ -4,6 +4,7 @@ import { errorText, useI18n } from '../i18n'
 import { confirmSplit } from '../sceneSplit'
 import { BusyProgress } from './CheckWindow'
 import IconButton from './IconButton'
+import Overlay from './Overlay'
 
 interface ListProps {
   chapterId: string
@@ -114,8 +115,7 @@ export default function SceneProposalsDialog({ chapterId, title, onClose, onPick
     }
   }
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog stack scroll">
+    <Overlay onClose={onClose} className="stack scroll">
         <div className="row">
           <h3 className="grow">{title || t('scenes.proposals.title')}</h3>
           <IconButton label={t('app.close')} small onClick={onClose}>
@@ -125,7 +125,6 @@ export default function SceneProposalsDialog({ chapterId, title, onClose, onPick
         <p className="small faint">{t('scenes.proposals.hint')}</p>
         {error && <p className="error small">{error}</p>}
         <ProposalList chapterId={chapterId} confirm onPick={pick} />
-      </div>
-    </div>
+      </Overlay>
   )
 }

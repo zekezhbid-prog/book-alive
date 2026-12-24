@@ -97,7 +97,8 @@ ul { margin: 6px 0 0; padding-left: 18px; }
 .segmented button.active { background: var(--accent-soft); color: var(--accent); }
 
 /* ---------- layout ---------- */
-.topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 14px; height: var(--topbar); padding: 0 20px; background: rgba(12, 11, 8, 0.6); backdrop-filter: blur(14px); border-bottom: 1px solid rgba(250, 204, 21, 0.15); }
+/* Above the chat dock (25): the search results and account menu open over it (LOR-21). */
+.topbar { position: sticky; top: 0; z-index: 26; display: flex; align-items: center; gap: 14px; height: var(--topbar); padding: 0 20px; background: rgba(12, 11, 8, 0.6); backdrop-filter: blur(14px); border-bottom: 1px solid rgba(250, 204, 21, 0.15); }
 .topbar-slot { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; }
 .brand { display: flex; align-items: center; gap: 10px; font-family: var(--book); font-size: 20px; font-weight: 700; white-space: nowrap; }
 /* The logo and the name shimmer like gold leaf. */
@@ -132,6 +133,8 @@ ul { margin: 6px 0 0; padding-left: 18px; }
    a short one stays centred. */
 .overlay > * { margin-block: auto; }
 .dialog { width: min(640px, 100%); background: linear-gradient(160deg, var(--panel), #1d1909); border: 1px solid var(--accent-line); border-radius: 26px; padding: 32px; box-shadow: 0 30px 90px rgba(250, 204, 21, 0.12); }
+/* The window takes the focus when it opens (LOR-18); its own frame is enough. */
+.dialog:focus { outline: none; }
 .mode-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .mode-option { display: flex; flex-direction: column; gap: 6px; padding: 18px; border: 1px solid var(--line-2); border-radius: 4px; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
 .mode-option:hover { border-color: var(--accent-line); }

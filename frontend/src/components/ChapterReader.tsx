@@ -9,6 +9,27 @@ import { ChevronIcon, ClapperIcon, CloseIcon, LockIcon } from './icons'
 import { shownTitle } from '../chapterTitle'
 import IconButton from './IconButton'
 
+/** A point on the screen: the middle of the button's top edge. */
+interface Spot {
+  x: number
+  y: number
+}
+
+/** Just under the selection, or above it near the bottom; null (the old place at the bottom
+ * of the screen) when the selection is taller than the screen, out of sight or gone. */
+function spotOf(selection: Selection | null): Spot | null {
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return null
+  const box = selection.getRangeAt(0).getBoundingClientRect()
+  if (box.bottom < 0 || box.top > window.innerHeight) return null
+  const button = 52
+  const below = box.bottom + 10
+  const above = box.top - 10 - button
+  const y = below + button <= window.innerHeight ? below : above >= 8 ? above : null
+  if (y === null) return null
+  const x = Math.min(Math.max(box.left + box.width / 2, 110), window.innerWidth - 110)
+  return { x, y }
+}
+
 export interface NamedEntity {
   id: string
   kind: EntityKind
@@ -45,6 +66,8 @@ export default function ChapterReader({
   const [splitting, setSplitting] = useState(false)
   // Paragraphs covered by the current text selection: a scene the user can mark.
   const [picked, setPicked] = useState<[number, number] | null>(null)
+  // Where "Make a scene" stands: right under the selection, not at the bottom of the screen (LOR-36).
+  const [spot, setSpot] = useState<Spot | null>(null)
   const target = useRef<HTMLParagraphElement>(null)
   const paragraphs = chapter.text ? chapter.text.split('\n\n') : []
   const place = project.chapters.findIndex((c) => c.id === chapter.id)
@@ -90,7 +113,20 @@ export default function ChapterReader({
     if (!selection || selection.isCollapsed || !first || !last) return setPicked(null)
     const range = [Number(first.dataset.index), Number(last.dataset.index)].sort((a, b) => a - b)
     setPicked([range[0], range[1]])
+    setSpot(spotOf(selection))
   }
+  // The page or the chapter scrolls: the button follows the selection.
+  const hasPick = picked !== null
+  useEffect(() => {
+    if (!hasPick) return
+    const move = () => setSpot(spotOf(window.getSelection()))
+    window.addEventListener('scroll', move, true)
+    window.addEventListener('resize', move)
+    return () => {
+      window.removeEventListener('scroll', move, true)
+      window.removeEventListener('resize', move)
+    }
+  }, [hasPick])
   const togglePrivate = () =>
     api.updateChapter(chapter.id, { private: !chapter.private }).then((c) => onChanged?.(c), onError)
   const markScene = async () => {
@@ -182,7 +218,12 @@ export default function ChapterReader({
       </div>
       {picked && (
         // onMouseDown: a click would clear the selection before it is read.
-        <button className="btn primary floating" onMouseDown={(e) => e.preventDefault()} onClick={markScene}>
+        <button
+          className="btn primary floating"
+          style={spot ? { top: spot.y, bottom: 'auto', left: spot.x, right: 'auto', margin: 0, transform: 'translateX(-50%)' } : undefined}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={markScene}
+        >
           {t('scenes.mark')}
         </button>
       )}

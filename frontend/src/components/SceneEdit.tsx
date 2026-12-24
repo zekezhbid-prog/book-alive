@@ -3,6 +3,7 @@ import { api, type Scene, type SceneBrief } from '../api'
 import { AutoTextarea } from './AutoTextarea'
 import { ask } from '../dialogs'
 import { errorText, useI18n } from '../i18n'
+import AiNotice from './AiNotice'
 import { MicButton } from './MicButton'
 import Modal, { ModalActions } from './Modal'
 
@@ -86,6 +87,9 @@ export default function SceneEdit({ scene, chapterScenes, aiReady, onChange, onG
         void apply()
       }}
     >
+      {/* What the window does and why "Apply" waits (usability review 23.12, LOR-36). */}
+      <p className="muted small">{t('scene.edit.intro')}</p>
+      <AiNotice ready={aiReady} />
       <label className="row scene-edit-option">
         <input type="checkbox" checked={rebuild} disabled={!!busy || !aiReady} onChange={(e) => setRebuild(e.target.checked)} />
         <span className="grow">
@@ -151,6 +155,9 @@ export default function SceneEdit({ scene, chapterScenes, aiReady, onChange, onG
             </label>
           ))}
         </div>
+      )}
+      {nothing && !busy && (
+        <p className="faint small">{t(merge && !picked.length ? 'scene.edit.pick.scenes' : 'scene.edit.pick')}</p>
       )}
       {busy && <p className="muted small">{busy}</p>}
       {error && <p className="error small">{error}</p>}
