@@ -717,6 +717,7 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
         scene={scene}
         projectId={projectId}
         aiReady={aiReady !== false}
+        hasStyle={hasStyle}
         onChange={onChange}
         onAddReference={(entityId) => {
           const who = scene.participants.find((p) => p.id === entityId)

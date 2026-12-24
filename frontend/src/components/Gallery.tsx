@@ -9,6 +9,8 @@ import { zoomLink } from './Lightbox'
 import { AutoTextarea } from './AutoTextarea'
 import { ReferenceChat } from './ReferenceChat'
 import IconButton from './IconButton'
+import DrawNotice from './DrawNotice'
+import { useDrawing } from './useDrawing'
 
 interface Props {
   projectId: string
@@ -264,6 +266,7 @@ interface RedoProps {
  */
 export function RedoPanel({ image, hasStyle, disabled, onDone, onDelete }: RedoProps) {
   const { t } = useI18n()
+  const drawing = useDrawing(hasStyle)
   const [prompt, setPrompt] = useState(image.prompt)
   const [remark, setRemark] = useState('')
   const [size, setSize] = useState<ImageSize>('1:1')
@@ -274,6 +277,7 @@ export function RedoPanel({ image, hasStyle, disabled, onDone, onDelete }: RedoP
   const urls = image.reference_ids.map((id) => `/api/images/${id}/file`)
 
   const redo = async () => {
+    if (!drawing.canDraw) return
     setBusy(true)
     setError('')
     try {
@@ -355,7 +359,7 @@ export function RedoPanel({ image, hasStyle, disabled, onDone, onDelete }: RedoP
         <div className="row wrap">
           <button
             className="btn primary generate-big grow"
-            disabled={busy || disabled || !hasStyle || (!edited && !remarked)}
+            disabled={busy || disabled || !drawing.canDraw || (!edited && !remarked)}
             title={!edited && !remarked ? t('generate.redo.hint') : undefined}
             onClick={redo}
           >
@@ -367,7 +371,7 @@ export function RedoPanel({ image, hasStyle, disabled, onDone, onDelete }: RedoP
             {t('app.delete')}
           </button>
         </div>
-        {!hasStyle && <span className="muted small">{t('generate.no_style')}</span>}
+        <DrawNotice drawing={drawing} />
       </div>
     </div>
   )

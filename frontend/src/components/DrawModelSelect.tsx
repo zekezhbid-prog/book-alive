@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type ModelInfo } from '../api'
 import { useI18n } from '../i18n'
+import type { Drawing } from './useDrawing'
 
 // The settings are read on every opening, so a model chosen in Settings shows at once (owner's
 // notes 05.12, item 147); the list of models is fetched once per connection and page load.
@@ -24,44 +25,32 @@ function connectionModels(connectionId: string) {
   return list
 }
 
-async function drawingModels(): Promise<{ current: string; models: ModelInfo[] }> {
-  try {
-    const settings = await api.settings()
-    if (!settings.image_connection_id) return { current: settings.image_model, models: [] }
-    return { current: settings.image_model, models: await connectionModels(settings.image_connection_id) }
-  } catch {
-    return { current: '', models: [] }
-  }
-}
-
-/**
- * The drawing model of one dialogue (owner's notes 30.11, item 114), on the left of its input
- * row: it starts on the model from Settings and a choice here holds for this dialogue only.
- * `value` empty means the model from Settings.
- */
-export function DrawModelSelect({ value, onChange, disabled }: { value: string; onChange: (id: string) => void; disabled?: boolean }) {
+// Без модели по умолчанию даже единственную модель пользователь выбирает сам.
+export function DrawModelSelect({ drawing, disabled }: { drawing: Drawing; disabled?: boolean }) {
   const { t } = useI18n()
-  const [list, setList] = useState<{ current: string; models: ModelInfo[] } | null>(null)
+  const { connectionId, current, value, onChange } = drawing
+  const [models, setModels] = useState<ModelInfo[]>([])
   useEffect(() => {
+    if (!connectionId) return
     let live = true
-    void drawingModels().then((found) => live && setList(found))
+    void connectionModels(connectionId).then((found) => live && setModels(found))
     return () => {
       live = false
     }
-  }, [])
-  if (!list || list.models.length < 2) return null
-  const shown = value || list.current
+  }, [connectionId])
+  if (!models.some((m) => m.id !== current)) return null
   return (
     <select
       className="composer-size composer-model"
-      value={shown}
+      value={value || current}
       disabled={disabled}
       title={t('draw.model')}
       aria-label={t('draw.model')}
-      onChange={(e) => onChange(e.target.value === list.current ? '' : e.target.value)}
+      onChange={(e) => onChange(e.target.value === current ? '' : e.target.value)}
     >
-      {!list.models.some((m) => m.id === list.current) && list.current && <option value={list.current}>{list.current}</option>}
-      {list.models.map((m) => (
+      {!current && <option value="">{t('ai.missing.open')}</option>}
+      {current && !models.some((m) => m.id === current) && <option value={current}>{current}</option>}
+      {models.map((m) => (
         <option key={m.id} value={m.id}>
           {m.name || m.id}
         </option>

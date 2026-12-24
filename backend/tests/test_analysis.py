@@ -1,5 +1,8 @@
 import re
+import socket
+import time
 
+import httpx
 import pytest
 from sqlalchemy.orm import Session
 
@@ -7,11 +10,13 @@ from app.analysis import entities as analysis
 from app.analysis import prompts, runner
 from app.api import analysis as analysis_api
 from app.db import get_engine
+from app.llm import registry
 from app.llm.calls import BadModelOutput, _parse, estimate_tokens
 from app.models import (
     AnalysisRun,
     Chapter,
     ChapterExtraction,
+    Connection,
     Entity,
     EntityFact,
     Project,
@@ -471,6 +476,54 @@ def test_first_character_search_is_deep_over_the_chosen_chapters(client, project
     started = start(client, project, kind="character", chapter_ids=[first])
     assert started["mode"] == "deep"
     assert started["total"] == 1
+
+
+def test_second_start_racing_the_first_gets_409(client, session, project, no_start, monkeypatch):
+    # A double click: both requests pass the "already running?" check before either has
+    # written its run. The database must still let only one of them through.
+    monkeypatch.setattr(analysis_api.runner, "active_run", lambda *a: None)
+    start(client, project, kind="character")
+    response = client.post(f"/api/projects/{project.id}/analysis", json={"kind": "location"})
+    assert response.status_code == 409
+    assert response.json()["detail"] == "analysis_already_running"
+    session.expire_all()
+    assert session.query(AnalysisRun).filter_by(project_id=project.id).count() == 1
+
+
+def test_stop_is_shown_at_once_and_after_a_reload(client, project, no_start):
+    started = start(client, project, kind="character")
+    assert started["stopping"] is False
+    stopped = client.post(f"/api/analysis/{started['id']}/cancel").json()
+    assert stopped["status"] == "running"  # the worker ends it after the call in flight
+    assert stopped["stopping"] is True
+    again = client.get(f"/api/projects/{project.id}/analysis", params={"kind": "character"})
+    assert again.json()["stopping"] is True
+
+
+def test_a_model_that_never_answers_does_not_hold_the_run_forever(monkeypatch):
+    # A provider that takes the request and stays silent: before, the call waited forever,
+    # so a stopped run stayed "running" and kept one of the shared model slots.
+    silent = socket.socket()
+    silent.bind(("127.0.0.1", 0))
+    silent.listen()
+    port = silent.getsockname()[1]
+    monkeypatch.setattr(registry, "MODEL_TIMEOUT", httpx.Timeout(0.2))
+    connection = Connection(base_url=f"http://127.0.0.1:{port}/v1", api_key_encrypted="")
+    llm = registry.chat_model(connection, "any")
+    llm.max_retries = 0
+    began = time.monotonic()
+    try:
+        with pytest.raises(Exception, match="(?i)time"):
+            llm.invoke("hello")
+    finally:
+        silent.close()
+    assert time.monotonic() - began < 5
+
+
+def test_model_calls_wait_a_bounded_time_by_default():
+    connection = Connection(base_url="http://127.0.0.1:1/v1", api_key_encrypted="")
+    timeout = registry.chat_model(connection, "any").request_timeout
+    assert isinstance(timeout, httpx.Timeout) and 60 <= timeout.read <= 600
 
 
 def test_adding_chapters_to_cards_is_not_deep(client, session, project, no_start):

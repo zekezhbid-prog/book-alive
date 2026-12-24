@@ -56,7 +56,12 @@ export default function Usage() {
     })
   const operation = (code: string) => {
     const key = `usage.op.${code}` as MessageKey
-    return has(key) ? t(key) : code
+    if (has(key)) return t(key)
+    // The steps of a card search are named "<step>_<characters|locations|items>".
+    const [, step, what] = /^([a-z]+)_(characters|locations|items)$/.exec(code) ?? []
+    const stepKey = `usage.step.${step}` as MessageKey
+    if (step && has(stepKey)) return `${t(stepKey)} · ${t(`usage.what.${what}` as MessageKey)}`
+    return t('usage.op.other') // never the internal name
   }
   const left = usage ? usage.total_rows - usage.rows.length : 0
 
@@ -130,9 +135,9 @@ export default function Usage() {
               <tfoot>
                 <tr>
                   <td colSpan={4}>{t('usage.total')}</td>
-                  <td className="num">{number(usage.input_tokens)}</td>
-                  <td className="num">{number(usage.output_tokens)}</td>
-                  <td className="num">{rubles(usage.cost_rub)}</td>
+                  <td data-label={t('usage.input')} className="num">{number(usage.input_tokens)}</td>
+                  <td data-label={t('usage.output')} className="num">{number(usage.output_tokens)}</td>
+                  <td data-label={t('usage.cost')} className="num">{rubles(usage.cost_rub)}</td>
                 </tr>
               </tfoot>
             </table>

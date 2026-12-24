@@ -3,7 +3,7 @@ import uuid
 from datetime import UTC, datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -271,8 +271,21 @@ class ChapterExtraction(Base):
     payload: Mapped[dict] = mapped_column(JSON)
 
 
+ONE_RUNNING_RUN = "uq_analysis_runs_one_running"
+
+
 class AnalysisRun(Base):
     __tablename__ = "analysis_runs"
+    # One run per project at a time, held by the database: two quick clicks can both pass
+    # the "already running?" check before either run is written.
+    __table_args__ = (
+        Index(
+            ONE_RUNNING_RUN,
+            "project_id",
+            unique=True,
+            postgresql_where=text(f"status = '{RUN_RUNNING}'"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))

@@ -467,6 +467,92 @@ def test_main_and_other_cards_are_written_side_by_side(session, project, monkeyp
     assert any(name.startswith("model") for name in seen)
 
 
+def test_stop_during_the_final_passes_sends_no_more_requests(session, project):
+    from app.llm import parallel
+
+    light, strong = DeepModel("light"), DeepModel("strong")
+    original = strong.invoke_json
+
+    def stop_after_first_summary(operation, messages, schema):
+        answer = original(operation, messages, schema)
+        if operation == "summarize_characters":
+            with Session(get_engine()) as other:
+                other.get(AnalysisRun, record_id[0]).cancel_requested = True
+                other.commit()
+            calls_at_stop.extend([len(light.calls), len(strong.calls)])
+        return answer
+
+    strong.invoke_json = stop_after_first_summary
+    record_id: list[str] = []
+    calls_at_stop: list[int] = []
+    record = AnalysisRun(
+        project_id=project.id,
+        kind="character",
+        chapter_ids=[c.id for c in project.chapters],
+        mode=deep.MODE_DEEP,
+    )
+    session.add(record)
+    session.commit()
+    record_id.append(record.id)
+    runner.execute(session, record, light, strong)
+
+    assert record.status == "cancelled", record.error
+    # Not one request after the stop, from either model.
+    assert [len(light.calls), len(strong.calls)] == calls_at_stop
+    # What was written before the stop stays, and the shared limit is given back whole.
+    assert cast(session, project)["Ростан"].summary
+    assert parallel.slots._value == parallel.LIMIT
+
+
+@pytest.mark.parametrize("stage,field", [("looks", "appearance"), ("temper", "temper")])
+@pytest.mark.parametrize("limit", [1, 2])
+def test_stop_before_next_parallel_card(session, project, monkeypatch, stage, field, limit):
+    """Две карточки одной модели, одно место. Остановка приходит во время первого ответа."""
+    import threading
+
+    from app.llm import parallel
+
+    monkeypatch.setattr(deep.settings, "deep_main_limit", 0)
+    monkeypatch.setattr(parallel, "LIMIT", limit)
+    monkeypatch.setattr(parallel, "slots", threading.BoundedSemaphore(limit))
+    for name, quote, chapter in [("Ростан", "вошёл в мельницу", 1), ("Лана", "стояла у окна", 2)]:
+        facts = CARDS[name]["facts"]
+        profile = {"category": "profile", "text": quote, "quote": quote, "chapter": chapter}
+        monkeypatch.setitem(CARDS[name], "facts", [*facts, profile])
+
+    light = DeepModel("light")
+    original = light.invoke_json
+    operation = f"{stage}_characters"
+    project_id = project.id
+
+    def cancel_in_flight(task, messages, schema):
+        with parallel.slots:
+            answer = original(task, messages, schema)
+            if task == operation and light.calls.count(task) == 1:
+                with Session(get_engine()) as other:
+                    run = other.query(AnalysisRun).filter_by(project_id=project_id).one()
+                    assert run.stage_total == 2
+                    run.cancel_requested = True
+                    other.commit()
+            return answer
+
+    light.invoke_json = cancel_in_flight
+    if limit == 2:
+        parallel.slots.acquire()  # второе место уже занято другим проектом
+    try:
+        record = run_deep(session, project, light, DeepModel("strong"))
+    finally:
+        if limit == 2:
+            parallel.slots.release()
+    assert record.status == "cancelled", record.error
+    assert light.calls[light.calls.index(operation) :] == [operation]
+    assert sum(bool(getattr(card, field)) for card in cast(session, project).values()) == 1
+    for _ in range(limit):
+        assert parallel.slots.acquire(blocking=False)
+    for _ in range(limit):
+        parallel.slots.release()
+
+
 PLACES = {
     "Мельница": [{"name": "мельница", "named": False, "paragraphs": [0, 1]}],
     "Дорога": [{"name": "окно", "named": False, "paragraphs": [1]}],

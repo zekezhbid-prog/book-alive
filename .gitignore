@@ -19,3 +19,5 @@ dist/
 
 # Design and usability reports quote the owner's book
 .ui-review/
+# Security audit reports
+.security/

@@ -21,6 +21,8 @@ import { Composer } from './Composer'
 import { Bubble, DialogLog, DrawnPicture, LangSwitch, PromptFold, RefFold } from './DrawDialog'
 import { latest, orderOf, padTo } from './refViews'
 import IconButton from './IconButton'
+import DrawNotice from './DrawNotice'
+import { useDrawing } from './useDrawing'
 
 interface Props {
   projectId: string
@@ -93,8 +95,8 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
   const [upload, setUpload] = useState<{ id: string; file: File } | null>(null)
   // The user's own pictures kept as samples for the next drawing.
   const [samples, setSamples] = useState<string[]>([])
-  // Another drawing model for this dialogue only (item 114); empty is the one from Settings.
-  const [drawModel, setDrawModel] = useState('')
+  const drawing = useDrawing(hasStyle)
+  const { canDraw, value: drawModel } = drawing
   // References removed with the cross above the field (owner's notes 28.11, item 58), and
   // the pictures the next drawing would be sent, as the server picks them.
   const [skip, setSkip] = useState<string[]>([])
@@ -339,7 +341,8 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
       if (withAngles && words) written = (await api.refineImagePrompt(entityId, written, words)).text
       setPrompt(written)
       // "Show the prompt" off: no stop at the prompt, the picture is drawn at once (item 46).
-      if (!showPrompt) return await draw({ english: written, view, lookKey, before: said })
+      // Nothing to draw with: the prompt stops and waits like with the prompt shown.
+      if (!showPrompt && canDraw) return await draw({ english: written, view, lookKey, before: said })
       setPromptReady(true)
       await say([...said, { role: 'assistant', kind: 'prompt', prompt: written, view }])
     } catch (e) {
@@ -380,6 +383,7 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
   }
 
   const draw = async (given?: { english: string; view: string; lookKey: string; before: RefLineIn[] }) => {
+    if (!canDraw) return
     setError('')
     const lookKey = given?.lookKey ?? variant?.key ?? ''
     const view = given?.view ?? upNext
@@ -416,6 +420,7 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
         { role: 'assistant', text: after ? t('ref.look_next', { look: after.label }) : t('ref.done') },
       ])
     }
+    if (!canDraw) return
     const before = keep('', viewLabel(view))
     setError('')
     setBusy('image')
@@ -433,7 +438,7 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
 
   // The user's remark goes into the prompt; the picture is removed and drawn again.
   const fix = async (remark: string) => {
-    if (!pending) return
+    if (!pending || !canDraw) return
     const { image } = pending
     const references = wanted
     setError('')
@@ -494,7 +499,7 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
   }, [editingId])
 
   const edit = async (words: string) => {
-    if (!editing) return
+    if (!editing || !canDraw) return
     const { image, attached } = editing
     setError('')
     setBusy('image')
@@ -605,9 +610,11 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
     setBusy('')
   }
 
+  // Замечание сразу перерисовывает картинку. Правки одного промпта доступны и без модели картинок.
+  const remarkBlocked = Boolean(editing || pending) && !canDraw
   const send = () => {
     const words = text.trim()
-    if (!words || busy) return
+    if (!words || busy || remarkBlocked) return
     setText('')
     if (editing) return edit(words)
     if (pending) return fix(words)
@@ -770,7 +777,7 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
             </button>
             {stepChoices.length > 0 ? (
               stepChoices.slice(0, 6).map((view) => (
-                <button key={view} className="quick-reply" onClick={() => goOn(view)}>
+                <button key={view} className="quick-reply" disabled={!canDraw} onClick={() => goOn(view)}>
                   {viewLabel(view)}
                 </button>
               ))
@@ -788,13 +795,12 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
     if (promptReady)
       return (
         <div className="quick-replies">
-          <button className="quick-reply" disabled={!hasStyle || !prompt.trim()} onClick={() => void draw()}>
+          <button className="quick-reply" disabled={!canDraw || !prompt.trim()} onClick={() => void draw()}>
             {t('ref.draw', { view: viewLabel(upNext) })}
           </button>
           <button className="quick-reply dim" onClick={() => void cancelPrompt()}>
             {t('app.cancel')}
           </button>
-          {!hasStyle && <span className="muted small">{t('generate.no_style')}</span>}
         </div>
       )
     if (!ready) {
@@ -913,6 +919,8 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
             ))}
           </div>
         )}
+        {/* From the opening of the window, before any prompt is written. */}
+        <DrawNotice drawing={drawing} />
         <DialogLog className="ref-tape" endRef={end}>
           {lines === null && <p className="muted">{t('app.loading')}</p>}
           {lines?.map((m, n) =>
@@ -971,14 +979,14 @@ export function ReferenceChat({ projectId, entityId, kind, name, bases: allBases
           // prompt to change, or a view of one's own.
           placeholder={t(editing ? 'ref.placeholder.edit' : pending ? 'ref.placeholder.fix' : promptReady ? 'ref.placeholder.prompt' : 'ref.placeholder.view')}
           disabled={off || !!upload || !!found}
-          sendDisabled={!text.trim()}
+          sendDisabled={!text.trim() || remarkBlocked}
           maxLength={1000}
           fieldRef={field}
           onError={setError}
           size={{ value: size, onChange: setSize }}
           // The user's own samples sit inside the field, a cross on each (item 82).
           attachments={samples.map((id) => ({ id, url: `/api/images/${id}/file` }))}
-          drawModel={{ value: drawModel, onChange: setDrawModel }}
+          drawModel={drawing}
           onDetach={(id) => setSamples((had) => had.filter((s) => s !== id))}
           tools={
             <IconButton

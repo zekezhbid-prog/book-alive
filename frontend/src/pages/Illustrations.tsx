@@ -26,6 +26,8 @@ import { CardRefRows } from '../components/CardRefs'
 import { errorText, useI18n } from '../i18n'
 import { ask, askDelete } from '../dialogs'
 import IconButton from '../components/IconButton'
+import DrawNotice, { DefaultDrawNotice } from '../components/DrawNotice'
+import { useDrawing } from '../components/useDrawing'
 
 /**
  * The "Pictures" section: illustrations of the book as a board of cards. A card is added by
@@ -72,7 +74,8 @@ export default function Illustrations() {
           <HelpButton title={t('images.title')} paragraphs={[t('images.help')]} />
         </div>
         {error && <p className="error">{error}</p>}
-        {!project.style_id && <p className="faint small">{t('generate.no_style')}</p>}
+        {/* An open picture shows its own notice: a model chosen in its dialogue counts there. */}
+        {!illustrationId && <DefaultDrawNotice hasStyle={Boolean(project.style_id)} />}
         {illustrationId ? (
           <IllustrationChat
             key={illustrationId}
@@ -130,8 +133,8 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
   const [skip, setSkip] = useState<string[]>([])
   // Pictures attached with the paperclip for the next drawing (item 82).
   const [attached, setAttached] = useState<RefItem[]>([])
-  // Another drawing model for this dialogue only (item 114); empty is the one from Settings.
-  const [drawModel, setDrawModel] = useState('')
+  const drawing = useDrawing(Boolean(project.style_id))
+  const { canDraw, value: drawModel } = drawing
   const clip = useRef<HTMLInputElement>(null)
   const showPrompt = useShowPrompt()
   const end = useRef<HTMLDivElement>(null)
@@ -172,7 +175,7 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
    * 27.11): "No" opens the first such card to make one, and the plan waits for "Draw". */
   const draw = async (current: Illustration) => {
     const plan = current.messages[current.messages.length - 1]
-    if (!plan?.prompt) return
+    if (!plan?.prompt || !canDraw) return
     if (plan.missing.length) {
       const names = plan.missing.map((m) => m.name).join(', ')
       const go = await ask(t('images.missing.confirm', { names }), {
@@ -320,6 +323,7 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
           ✕
         </IconButton>
       </div>
+      <DrawNotice drawing={drawing} />
       <DialogLog endRef={end}>
         {item?.messages.length === 0 && <p className="faint">{t('images.start')}</p>}
         {item?.messages.map((m, n) => (
@@ -377,7 +381,7 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
                 />
                 {/* Ready answers in the gold of the chat's source numbers (owner's notes 27.11, item 21). */}
                 <div className="quick-replies">
-                  <button className="quick-reply" onClick={drawAgain}>
+                  <button className="quick-reply" disabled={!canDraw} onClick={drawAgain}>
                     {t('images.draw')}
                   </button>
                 </div>
@@ -428,7 +432,7 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
         onError={setError}
         size={{ value: size, onChange: setSize }}
         attachments={attached}
-        drawModel={{ value: drawModel, onChange: setDrawModel }}
+        drawModel={drawing}
         onDetach={(ref) => setAttached((had) => had.filter((a) => a.id !== ref))}
         tools={
           <IconButton

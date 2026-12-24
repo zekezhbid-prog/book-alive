@@ -26,7 +26,14 @@ class ModelInfo:
     vision: bool = False
 
 
+# How long one request may wait for its answer. A slow model writing a long answer stays
+# well within it; a request the provider has silently dropped ends instead of holding a
+# shared slot (app.llm.parallel) and a stopped run forever.
+MODEL_TIMEOUT = httpx.Timeout(300, connect=20)
+
+
 def chat_model(connection: Connection, model: str, **kwargs) -> BaseChatModel:
+    kwargs.setdefault("timeout", MODEL_TIMEOUT)
     return ChatOpenAI(
         model=model,
         base_url=connection.base_url.rstrip("/"),

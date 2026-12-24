@@ -9,6 +9,8 @@ import { PaperclipIcon, RefreshIcon } from './icons'
 import { useShowPrompt } from '../showPrompt'
 import IconButton from './IconButton'
 import { MissingLinks } from './MissingLinks'
+import DrawNotice from './DrawNotice'
+import { useDrawing } from './useDrawing'
 
 type Busy = '' | 'prompt' | 'frame' | 'enrich' | 'apply' | 'upload'
 
@@ -17,6 +19,8 @@ interface Props {
   /** Its book: the text model that translates a prompt on the language switch (item 75). */
   projectId: string
   aiReady: boolean
+  /** The project has a style: the first frame, like every picture, is drawn only in one. */
+  hasStyle: boolean
   onChange: (scene: Scene) => void
   /** A missing picture's name: the card's references window over the scene. */
   onAddReference: (entityId: string) => void
@@ -35,7 +39,7 @@ interface Props {
  * is drawn here with its aspect ratio and fixed by a remark; "Add to the description" offers
  * a fuller description to apply. The lines are kept with the scene.
  */
-export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReference, enrichAsk = 0, enrichSub = -1, changeAsk = 0 }: Props) {
+export function SceneDialog({ projectId, scene, aiReady, hasStyle, onChange, onAddReference, enrichAsk = 0, enrichSub = -1, changeAsk = 0 }: Props) {
   const { t } = useI18n()
   const [text, setText] = useState('')
   const [said, setSaid] = useState('') // the user's words on screen while the model works
@@ -104,12 +108,14 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
           { role: 'assistant', kind: 'frame_prompt', text: t('scene.chat.frame.prompt'), prompt: scene.frame_prompt },
         ])
       : drawFrame(t('scene.chat.frame'), '')
-  const drawFrame = (words: string, prompt: string) =>
-    step('frame', words, async () => {
+  const drawFrame = async (words: string, prompt: string) => {
+    if (!canDraw) return
+    await step('frame', words, async () => {
       const next = await api.generateSceneFrame(scene.id, prompt, size, attached.map((a) => a.id), drawModel)
       setAttached([])
       return [{ role: 'assistant', kind: 'frame', image_id: next.frames[0]?.id ?? '' }]
     })
+  }
   // Words under the frame's prompt change it; the new one waits for "Draw" again (item 47).
   const refineFrame = (prompt: string, change: string) =>
     step('prompt', change, async () => {
@@ -124,6 +130,7 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
     })
   const fixFrame = async (remark: string) => {
     const imageId = fixing
+    if (!canDraw) return
     if (
       await step('frame', remark, async () => {
         await api.redoImage(imageId, { remark, size, image_model: drawModel })
@@ -165,9 +172,9 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
   // one's own, kept among the project's pictures, a sample of look, style and pose for the
   // next first frame.
   const [attached, setAttached] = useState<RefItem[]>([])
-  // Another drawing model for this dialogue only (item 114); empty is the one from Settings.
-  const [drawModel, setDrawModel] = useState('')
-  const attach = async (file: File | undefined) => {
+  const drawing = useDrawing(hasStyle)
+  const { canDraw, value: drawModel } = drawing
+  const attach =async (file: File | undefined) => {
     if (clip.current) clip.current.value = ''
     if (!file) return
     setError('')
@@ -207,8 +214,8 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
   const lastPrompt = lines.map((m) => m.kind).lastIndexOf('prompt')
   const off = busy !== '' || !aiReady
 
-  const reply = (label: string, onClick: () => void, dim = false) => (
-    <button key={label} className={`quick-reply${dim ? ' dim' : ''}`} disabled={off} onClick={onClick}>
+  const reply = (label: string, onClick: () => void, dim = false, draws = false) => (
+    <button key={label} className={`quick-reply${dim ? ' dim' : ''}`} disabled={off || (draws && !canDraw)} onClick={onClick}>
       {label}
     </button>
   )
@@ -217,16 +224,21 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
     if (last?.kind === 'frame' && last.image_url) {
       return [
         reply(t('scene.chat.ok'), () => void say(t('scene.chat.ok'))),
-        reply(t('scene.chat.fix'), () => {
-          setFixing(last.image_id)
-          field.current?.focus()
-        }),
+        reply(
+          t('scene.chat.fix'),
+          () => {
+            setFixing(last.image_id)
+            field.current?.focus()
+          },
+          false,
+          true,
+        ),
         reply(t('app.cancel'), () => void dropFrame(last.image_id), true),
       ]
     }
     if (last?.kind === 'frame_prompt') {
       return [
-        reply(t('scene.chat.frame.draw'), () => void drawFrame(t('scene.chat.frame.draw'), last.prompt)),
+        reply(t('scene.chat.frame.draw'), () => void drawFrame(t('scene.chat.frame.draw'), last.prompt), false, true),
         reply(t('app.cancel'), () => void say(t('app.cancel')), true),
       ]
     }
@@ -239,7 +251,8 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
     // "Add to the description" sits by the scene's text (items 34, 43); "Build again" is the
     // arrows by the last prompt (item 39).
     if (!scene.prompt) return [reply(t('scene.chat.build'), () => void build(''))]
-    return [reply(t('scene.chat.frame'), () => void frame())]
+    // With the prompt shown the frame's prompt comes first, nothing is drawn yet.
+    return [reply(t('scene.chat.frame'), () => void frame(), false, !showPrompt)]
   }
 
   // A frame whose picture was deleted leaves no line (owner's notes 28.11, item 66).
@@ -336,6 +349,8 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
         )}
         {!busy && <div className="quick-replies">{replies()}</div>}
       </DialogLog>
+      {/* Once the first frame can be asked for: the video prompt itself needs no picture. */}
+      {scene.prompt && <DrawNotice drawing={drawing} />}
       {error && <p className="error small">{error}</p>}
       <input
         ref={clip}
@@ -362,13 +377,13 @@ export function SceneDialog({ projectId, scene, aiReady, onChange, onAddReferenc
                   : 'scene.chat.placeholder',
         )}
         disabled={off}
-        sendDisabled={!text.trim()}
+        sendDisabled={!text.trim() || (!!fixing && !canDraw)}
         maxLength={2000}
         fieldRef={field}
         onError={setError}
         size={{ value: size, onChange: setSize }}
         attachments={attached}
-        drawModel={{ value: drawModel, onChange: setDrawModel }}
+        drawModel={drawing}
         onDetach={(id) => setAttached((had) => had.filter((a) => a.id !== id))}
         tools={
           <IconButton

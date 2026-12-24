@@ -270,6 +270,8 @@ export interface Run {
   entity_id: string | null
   entity_name: string
   parts: RebuildPart[]
+  /** Asked to stop; the answer the model is writing still comes first. */
+  stopping: boolean
 }
 
 export type RebuildPart = 'facts' | 'summary' | 'appearance'

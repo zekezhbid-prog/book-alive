@@ -3,7 +3,8 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.orm import object_session
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, object_session
 
 from app.analysis import card as card_rebuild
 from app.analysis import card_rules, deep, prompts, runner
@@ -22,6 +23,8 @@ from app.models import (
     KIND_CHARACTER,
     KIND_ITEM,
     KIND_LOCATION,
+    ONE_RUNNING_RUN,
+    RUN_RUNNING,
     AnalysisRun,
     Chapter,
     ChapterExtraction,
@@ -70,6 +73,8 @@ class RunOut(BaseModel):
     entity_name: str = ""
     parts: list[str] = []
     mode: str = ""
+    # Asked to stop and still finishing the call in flight.
+    stopping: bool = False
 
 
 class EntityBrief(BaseModel):
@@ -221,6 +226,7 @@ def _run_out(run: AnalysisRun) -> RunOut:
         entity_name=(target.name if (target := _card_of(run)) else ""),
         parts=list(run.parts or []),
         mode=run.mode or "",
+        stopping=bool(run.cancel_requested) and run.status == RUN_RUNNING,
     )
 
 
@@ -278,10 +284,22 @@ def start_run(project_id: str, body: RunRequest, session: SessionDep) -> RunOut:
     run = AnalysisRun(
         project_id=project.id, kind=kind, chapter_ids=[c.id for c in chapters], mode=mode
     )
-    session.add(run)
-    session.commit()
-    runner.start(run.id)
+    _start(session, run)
     return _run_out(run)
+
+
+def _start(session: Session, run: AnalysisRun) -> None:
+    """Write the run with whatever was prepared for it and start it. A run that has
+    started meanwhile (a double click) wins: this one and its preparation are undone."""
+    session.add(run)
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        if ONE_RUNNING_RUN not in str(exc.orig):
+            raise
+        raise HTTPException(409, "analysis_already_running") from exc
+    runner.start(run.id)
 
 
 class ImproveOut(BaseModel):
@@ -323,9 +341,7 @@ def improve_entity(entity_id: str, body: ImproveRequest, session: SessionDep) ->
         mode="" if body.scratch else card_rebuild.MODE_IMPROVE,
         wishes=body.wishes.strip(),
     )
-    session.add(run)
-    session.commit()
-    runner.start(run.id)
+    _start(session, run)
     return ImproveOut(run=_run_out(run), entity_id=entity.id)
 
 
@@ -351,9 +367,7 @@ def rebuild_entity(entity_id: str, body: RebuildRequest, session: SessionDep) ->
         entity_id=entity.id,
         parts=parts,
     )
-    session.add(run)
-    session.commit()
-    runner.start(run.id)
+    _start(session, run)
     return _run_out(run)
 
 

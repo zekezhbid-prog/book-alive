@@ -171,7 +171,7 @@ export default function Entities({ kind }: { kind: EntityKind }) {
   }
 
   const cancel = () =>
-    run && api.cancelRun(run.id).then(() => setRun({ ...run, status: 'running' }), fail)
+    run && api.cancelRun(run.id).then(setRun, fail)
   const runError = run?.error === 'interrupted' ? t('run.interrupted') : run?.error
   const KINDS: EntityKind[] = ['character', 'location', 'item']
   const movePicked = (target: EntityKind) => {
@@ -207,8 +207,9 @@ export default function Entities({ kind }: { kind: EntityKind }) {
                 <div className="row">
                   <b className="run-progress-text">{runText(run, t)}</b>
                   <span className="spacer" />
-                  <button className="btn small" onClick={cancel}>
-                    {t('run.cancel')}
+                  {/* The call in flight still ends on its own: the press shows at once. */}
+                  <button className="btn small" onClick={cancel} disabled={run.stopping}>
+                    {run.stopping ? t('run.cancelling') : t('run.cancel')}
                   </button>
                 </div>
                 {/* A wave keeps running along the bar, so a long chapter does not look stuck. */}

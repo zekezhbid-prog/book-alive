@@ -735,13 +735,18 @@ def execute(session: Session, run: AnalysisRun, light: TextModel, strong: TextMo
     cards = [e for e in every if any(f.text.strip() for f in e.facts)]
     main_cards = [c for c in cards if norm(c.name) in main]
     rest = [c for c in cards if norm(c.name) not in main]
-    write_summaries(session, strong, main_cards, run.kind, run)
-    write_summaries(session, light, rest, run.kind, run)
-    keep_general(session, light, cards, run.kind, run)
-    describe_looks(session, strong, main_cards, run.kind, run)
-    describe_looks(session, light, rest, run.kind, run)
-    describe_temper(session, strong, main_cards, run)
-    describe_temper(session, light, rest, run)
+
+    # A stop here ends the run between batches; what is written so far stays.
+    def stop() -> bool:
+        return _cancelled(session, run)
+
+    write_summaries(session, strong, main_cards, run.kind, run, stop)
+    write_summaries(session, light, rest, run.kind, run, stop)
+    keep_general(session, light, cards, run.kind, run, stop)
+    describe_looks(session, strong, main_cards, run.kind, run, stop)
+    describe_looks(session, light, rest, run.kind, run, stop)
+    describe_temper(session, strong, main_cards, run, stop)
+    describe_temper(session, light, rest, run, stop)
 
 
 def _bind(

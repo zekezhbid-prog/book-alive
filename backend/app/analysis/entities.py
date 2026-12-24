@@ -11,6 +11,7 @@ to resume: chapters already read are served from the database.
 """
 
 import re
+from collections.abc import Callable, Iterator
 from typing import Literal, TypedDict
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -21,6 +22,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.analysis import prompts
+from app.db import release_connection
 from app.images import store
 from app.llm import parallel
 from app.llm.calls import BadModelOutput, TextModel, estimate_tokens
@@ -237,6 +239,16 @@ def _context(config: RunnableConfig) -> tuple[Session, TextModel, AnalysisRun]:
     session: Session = config["configurable"]["session"]
     run = session.get(AnalysisRun, config["configurable"]["run_id"])
     return session, config["configurable"]["model"], run
+
+
+def never() -> bool:
+    return False
+
+
+# The final passes take `stop`: asked between batches, true ends the pass at once. The deep
+# search passes its cancel check; the ordinary run describes its cards after a stop on
+# purpose (see `_next`), so it keeps `never`.
+Stop = Callable[[], bool]
 
 
 def show_stage(
@@ -703,16 +715,35 @@ def _title(chapter: Chapter) -> str:
     return chapter.title or f"#{chapter.position + 1}"
 
 
+def _card_answers[T, R](
+    session: Session, jobs: list[T], ask: Callable[[T], R], stop: Stop
+) -> Iterator[tuple[T, R]]:
+    """Дожидаемся всех ответов пакета. До проверки отмены в очереди нет следующего."""
+    start = 0
+    while start < len(jobs):
+        size = parallel.batch_size(len(jobs) - start)
+        cancelled = stop()
+        release_connection(session)  # проверка отмены читает запуск из базы
+        if cancelled:
+            return
+        if size:
+            yield from parallel.each(jobs[start : start + size], ask)
+            start += size
+
+
 def describe_looks(
     session: Session,
     model: TextModel,
     cards: list[Entity],
     kind: str,
     run: AnalysisRun | None = None,
+    stop: Stop = never,
 ) -> None:
     """The appearance is written card by card, apart from the description: with all its looks
     details and nothing of another card in the same request, so no detail crosses over. An
     answer that cannot be read keeps the old text. The cards are asked about side by side."""
+    if stop():
+        return
     jobs = [(card, _looks_text(session, card)) for card in cards]
     jobs = [(card, listing) for card, listing in jobs if listing is not None]
     show_stage(session, run, "looks", 0, len(jobs))
@@ -727,7 +758,8 @@ def describe_looks(
         except BadModelOutput:
             return None
 
-    for done, ((card, _), answer) in enumerate(parallel.each(jobs, ask), 1):
+    answers = _card_answers(session, jobs, ask, stop)
+    for done, ((card, _), answer) in enumerate(answers, 1):
         if answer is not None and answer.appearance.strip():
             card.appearance = answer.appearance.strip()
         show_stage(session, run, "looks", done, len(jobs))
@@ -768,10 +800,13 @@ def describe_temper(
     model: TextModel,
     cards: list[Entity],
     run: AnalysisRun | None = None,
+    stop: Stop = never,
 ) -> None:
     """A character's nature (behaviour, speech, movement, usual mood), card by card like the
     appearance, for the video prompt (owner's notes 27.11, item 28). Places and objects have
     none. An answer that cannot be read keeps the old text."""
+    if stop():
+        return
     jobs = [(card, _temper_text(session, card)) for card in cards if card.kind == KIND_CHARACTER]
     jobs = [(card, listing) for card, listing in jobs if listing is not None]
     if not jobs:
@@ -788,7 +823,8 @@ def describe_temper(
         except BadModelOutput:
             return None
 
-    for done, ((card, _), answer) in enumerate(parallel.each(jobs, ask), 1):
+    answers = _card_answers(session, jobs, ask, stop)
+    for done, ((card, _), answer) in enumerate(answers, 1):
         if answer is not None and answer.temper.strip():
             card.temper = answer.temper.strip()
         show_stage(session, run, "temper", done, len(jobs))
@@ -883,8 +919,11 @@ def write_summaries(
     cards: list[Entity],
     kind: str,
     run: AnalysisRun | None = None,
+    stop: Stop = never,
 ) -> None:
     for start in range(0, len(cards), SUMMARY_BATCH):
+        if stop():
+            return
         show_stage(session, run, "summarize", start, len(cards))
         batch = cards[start : start + SUMMARY_BATCH]
         listing = "\n\n".join(_card_text(session, n, e) for n, e in enumerate(batch, 1))
@@ -914,12 +953,15 @@ def keep_general(
     cards: list[Entity],
     kind: str,
     run: AnalysisRun | None = None,
+    stop: Stop = never,
 ) -> None:
     """A separate last pass over the written descriptions: whatever belongs to one chapter
     or scene ("reminds her to eat") is taken out, only the general part stays. The pass may
     only remove: an answer that is empty or grew noticeably keeps the text as it was."""
     cards = [c for c in cards if c.summary.strip()]
     for start in range(0, len(cards), GENERAL_BATCH):
+        if stop():
+            return
         show_stage(session, run, "general", start, len(cards))
         batch = cards[start : start + GENERAL_BATCH]
         listing = "\n\n".join(

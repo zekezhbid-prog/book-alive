@@ -85,8 +85,16 @@ function NewProject({ initialMode, onClose }: { initialMode: Mode; onClose: () =
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
+  // What is still missing, said in words: the file picker is a styled button, so the
+  // browser's own "required" bubble had nowhere to show.
+  const fileMissing = mode === 'reader' && !file
+  const titleMissing = mode === 'writer' && !file && !title.trim()
   const submit = async (event: FormEvent) => {
     event.preventDefault()
+    if (fileMissing || titleMissing) {
+      setError(t(fileMissing ? 'new.file.needed' : 'new.name.needed'))
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -115,14 +123,20 @@ function NewProject({ initialMode, onClose }: { initialMode: Mode; onClose: () =
         ))}
       </div>
       <label className="field">
-        {t('new.file')}
+        <span>
+          {t('new.file')}
+          {mode === 'reader' && <span className="required-mark"> *</span>}
+        </span>
         <span className="file-pick">
           <input
             type="file"
             className="file-pick-input"
             accept=".txt,.md,.epub,.fb2,.docx,.pdf"
-            required={mode === 'reader'}
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            aria-required={mode === 'reader'}
+            onChange={(e) => {
+              setFile(e.target.files?.[0] ?? null)
+              setError('')
+            }}
           />
           <span className="btn file-pick-button" aria-hidden>
             {t('new.file.choose')}
@@ -133,22 +147,30 @@ function NewProject({ initialMode, onClose }: { initialMode: Mode; onClose: () =
           {t('new.file.formats')}
           {mode === 'writer' && `. ${t('new.file.optional')}`}
         </span>
+        {fileMissing && <span className="muted small">{t('new.file.needed')}</span>}
       </label>
       <label className="field">
-        {t('new.name')}
+        <span>
+          {t('new.name')}
+          {titleMissing && <span className="required-mark"> *</span>}
+        </span>
         <input
           className="input"
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          required={mode === 'writer' && !file}
+          onChange={(e) => {
+            setTitle(e.target.value)
+            setError('')
+          }}
+          aria-required={titleMissing}
         />
         {file && <span className="faint">{t('new.name.hint')}</span>}
+        {titleMissing && <span className="muted small">{t('new.name.needed')}</span>}
       </label>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error" role="alert">{error}</p>}
       <ModalActions
         onCancel={onClose}
         main={
-          <button className="btn primary" disabled={busy}>
+          <button className="btn primary" disabled={busy || fileMissing || titleMissing}>
             {busy ? t('new.creating') : t('new.create')}
           </button>
         }

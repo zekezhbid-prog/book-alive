@@ -120,5 +120,6 @@ demo/                a short original story used for demos and end-to-end checks
    setup has not been run (no Docker on the development machine). Opening the repository
    is the owner's call.
 
-## Замечания и этапы (с 11.12.2026)
-Замечания — `docs/zamechaniya.md`, этапы — `docs/etapy.md` в корне проекта. Новые замечания и этапы (надиктованные, из Telegram, от любого агента) записывать только туда: сверху, с датой, `- [ ]`; сделанное отмечать `- [x]` с датой. Строка `СРОЧНО` первой в замечаниях — метка срочности.
+## Задачи (с 16.12.2026)
+Замечания, этапы и вопросы — задачи в `docs/zadachi.md`; перед работой с ними прочитай `~/projects/dispatcher/panel/zadachi-pravila.md`.
+

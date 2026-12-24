@@ -5,6 +5,7 @@ import { RefThumbs, type RefItem } from './DrawDialog'
 import { EnterIcon } from './icons'
 import { MicButton } from './MicButton'
 import { DrawModelSelect } from './DrawModelSelect'
+import type { Drawing } from './useDrawing'
 
 interface Props {
   value: string
@@ -26,7 +27,7 @@ interface Props {
   attachments?: RefItem[]
   onDetach?: (id: string) => void
   /** The drawing model of this dialogue, on the left of the row (owner's notes 30.11, item 114). */
-  drawModel?: { value: string; onChange: (id: string) => void }
+  drawModel?: Drawing
 }
 
 /**
@@ -91,7 +92,7 @@ export function Composer({
         />
       </div>
       <div className="composer-tools">
-        {drawModel && <DrawModelSelect value={drawModel.value} onChange={drawModel.onChange} disabled={disabled} />}
+        {drawModel && <DrawModelSelect drawing={drawModel} disabled={disabled} />}
         {tools}
         {size && (
           <select
