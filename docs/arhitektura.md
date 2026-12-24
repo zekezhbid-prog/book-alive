@@ -23,6 +23,7 @@
 | Картинки | `images/`, `illustrations.py` | стиль, ракурсы, промпты, генерация, проверка стиля, разбор референсов, выбор ракурса и опорных картинок для рисунка | `generate`, `prompts`, `styles`, `store`, `angles`, `drawing.plan` | Image и файлы картинок |
 | Модели ИИ | `llm/` | создание моделей, вызовы, расход, модель на задачу, параллельные пакеты | `registry`, `calls.TextModel`, `calls.record_usage`, `prefs`, `parallel`, `usage.report` (страница расхода, маршрут `api/usage.py`) | UsageEvent |
 | Основа | `models.py`, `db.py`, `config.py`, `crypto.py` | таблицы, сессии, настройки, ключи | - | Connection, AppSetting (пишут `api/connections`, `llm/provision`) |
+| Имена | `names.py` | сравнение имён (`norm`) и поиск имени в тексте с любым окончанием (`mentions`); нужен анализу, сценам и рисункам, сам ни от кого не зависит | `norm`, `stem`, `mentions` | - |
 | Фронт | `frontend/src/` | интерфейс | `api.ts` - единственный клиент сервера, `i18n.tsx` - все строки | - |
 
 ## Кто от кого может зависеть
@@ -37,6 +38,9 @@
 - В сеть ходят только `llm/registry`, `images/generate`, `mail`; SDK провайдера импортирует
   только `llm/registry`; модель для вызова строит только `TextModel` (проверка подключения
   тоже, через `TextModel.for_connection`). Это тоже проверяет `tests/test_architecture.py`.
+- Пакеты не импортируют друг друга по кругу (`analysis → scenes` можно, обратно нельзя);
+  общее для двух пакетов выносится в отдельный модуль, как `names.py`. Проверяет
+  `tests/test_architecture.py`.
 
 ## Как приложение работает при запуске
 - Один процесс: `uvicorn` без `--workers` (`Dockerfile`), один контейнер. Фоновая работа -
@@ -61,8 +65,8 @@
 ## Известные отступления
 Найдены 10.12.2026, чинить позже (номера - из отчёта проверки).
 2. `scenes/service.py` - несколько разных дел. План: разделить переносом, по куску (12.12.2026 вынесены архив в `archive.py` и разбиение на сцены и подсцены в `splitting.py`).
-3. Внутренние имена соседних файлов в `scenes/export`, `rag/chat`, `analysis/deep` (`illustrations` исправлен). Петля пакетов `analysis ↔ scenes`: `analysis/entities` → `scenes/cards`, `scenes/service` → `analysis/entities.norm` (план: общий `names.py`, LOR-9).
+3. Внутренние имена соседних файлов в `scenes/export`, `rag/chat`, `analysis/deep` (`illustrations` исправлен). Петля пакетов `analysis ↔ scenes` убрана 24.12.2026: `norm` и `mentions` в общем `names.py` (LOR-9). Остались свои способы сравнить имена с учётом окончаний в `rag/index._stems`, `analysis/card._stems`, `analysis/deep._stems`: правила у них разные и подобраны под своё место, объединять только с тестами на каждое (LOR-9).
 4. Большие `Entities.tsx`, `Scenes.tsx`, `ReferenceChat.tsx`.
 5. Типы API дублируются вручную в `api.ts`.
-- Найдены 24.12.2026: `api/scenes.py`, `api/images.py`, `api/analysis.py` по 800-1000 строк, предметная работа в маршрутах (LOR-62; страница расхода уже вынесена в `llm/usage.py`, LOR-66; выбор опорных картинок рисунка - в `images/drawing.py`, LOR-67). Проверка подключения в настройках идёт через `TextModel.for_connection` и пишется в журнал расхода (исправлено 24.12.2026, LOR-61).
+- Найдены 24.12.2026: `api/scenes.py`, `api/images.py`, `api/analysis.py` по 800-1000 строк, предметная работа в маршрутах (LOR-62; страница расхода уже вынесена в `llm/usage.py`, LOR-66; выбор опорных картинок рисунка - в `images/drawing.py`, LOR-67; из `api/scenes.py` вынесены план кадров эпизода в `scenes/export.plan_missing`, разбиение новой карточки, оценка и выбор предложений в `scenes/splitting`, подбор картинок первого кадра в `scenes/service.frame_pictures`, LOR-67; в маршрутах сцен осталась сборка ответов). Проверка подключения в настройках идёт через `TextModel.for_connection` и пишется в журнал расхода (исправлено 24.12.2026, LOR-61).
 - Мелочи: `images/generate.py` ходит к провайдеру своим `httpx`, мимо `llm/registry.py`; журнал расхода пишет одна функция `llm/calls.record_usage` (её зовут `TextModel` и `ImageModel`). `ChapterExtraction` пишет и `review/continuity.py`. Текст главы пишут трое: `api/projects.py` (правка, склейка, разрез) и `api/review.py` (принятые правки) через `Chapter.set_text`, который пересчитывает хеш; `services/versions.py` при откате копирует текст и хеш из ревизии.

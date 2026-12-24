@@ -101,6 +101,42 @@ def _package(module: str) -> str:
     return ".".join(module.split(".")[:2])
 
 
+def _package_imports() -> dict[str, set[str]]:
+    """Package -> the other app packages it imports, at any depth of the module."""
+    graph: dict[str, set[str]] = {}
+    for name, tree in _modules():
+        own = _package("app." + name.removesuffix(".py").replace("/", "."))
+        uses = graph.setdefault(own, set())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                modules = [node.module]
+            else:
+                continue
+            uses.update(_package(m) for m in modules if m.startswith("app."))
+        uses.discard(own)
+    return graph
+
+
+def test_packages_do_not_import_each_other_in_a_circle():
+    """LOR-9: a circle (analysis -> scenes -> analysis) ties two packages into one; what both
+    need goes into a module of its own, as the names did into app/names.py."""
+    graph = _package_imports()
+    circles = []
+
+    def walk(package: str, path: list[str]) -> None:
+        for used in sorted(graph.get(package, ())):
+            if used == path[0]:
+                circles.append(" -> ".join([*path, used]))
+            elif used not in path and used > path[0]:  # each circle once, from its least name
+                walk(used, [*path, used])
+
+    for start in sorted(graph):
+        walk(start, [start])
+    assert circles == []
+
+
 def test_no_private_names_from_other_packages():
     """A `_name` belongs to its package: other packages import only public names."""
     found = []

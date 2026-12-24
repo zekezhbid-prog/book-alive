@@ -185,7 +185,7 @@ def test_every_scene_of_an_episode_archive_has_a_shot_plan(client, session, book
             calls.append(1)
             return super().invoke_json(operation, messages, schema)
 
-    monkeypatch.setattr("app.api.scenes.TextModel", lambda *a: Counting())
+    monkeypatch.setattr("app.scenes.export.TextModel", lambda *a: Counting())
     episode = session.get(Scene, first.id).episode_id
     response = client.get(f"/api/episodes/{episode}/archive")
     assert response.status_code == 200 and calls == [1]  # only the scene without a plan

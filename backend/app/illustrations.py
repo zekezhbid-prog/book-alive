@@ -12,13 +12,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.analysis.entities import norm
 from app.images import angles
 from app.images.styles import style_key, style_prompt
 from app.llm.calls import TextModel
 from app.models import KIND_CHARACTER, Entity, Illustration, Image, Project
+from app.names import mentions, norm
 from app.rag.index import index_project, search
-from app.scenes.service import is_heading, mentions, paragraphs_of
+from app.scenes.service import is_heading, paragraphs_of
 
 PLAN_SYSTEM = """You help an author make an illustration of their book. You get the \
 conversation so far, passages of the book found for the request and the cards of those \

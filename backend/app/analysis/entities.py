@@ -38,6 +38,7 @@ from app.models import (
     Entity,
     EntityFact,
 )
+from app.names import norm
 from app.scenes.cards import replace_card
 
 FACT_MENTION = "mention"  # the entity takes part in the chapter; carries no detail
@@ -103,10 +104,6 @@ class GeneralTexts(BaseModel):
 
 def _is_proper(name: str) -> bool:
     return name.strip()[:1].isupper()
-
-
-def norm(name: str) -> str:
-    return re.sub(r"\s+", " ", name.casefold().replace("ё", "е")).strip(" .,:;!?\"'«»")
 
 
 def _squash(text: str) -> str:

@@ -15,8 +15,8 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.images.styles import style_prompt
-from app.llm.calls import TextModel
-from app.models import KIND_CHARACTER, KIND_ITEM, Chapter, Image, Project, Scene
+from app.llm.calls import ModelNotConfigured, TextModel
+from app.models import KIND_CHARACTER, KIND_ITEM, Chapter, Episode, Image, Project, Scene
 from app.scenes.archive import extension, slug
 from app.scenes.service import (
     Reference,
@@ -207,6 +207,38 @@ def plan_scene(
     context = "\n\n".join([context, *filter(None, wishes)])
     plan = model.invoke_json("scene_export", [SystemMessage(system), HumanMessage(context)], Plan)
     return tidy(plan, options.duration, len(pool)), pool
+
+
+def keep_plan(session: Session, scene: Scene, plan: Plan, options: ExportOptions) -> None:
+    """The scene's shot plan kept for the episode's archive (owner's notes 30.11, item 105)."""
+    scene.shot_plan = {"plan": plan.model_dump(), "options": options.model_dump()}
+    session.commit()
+
+
+def plan_missing(session: Session, project: Project, episode: Episode) -> None:
+    """Every scene of the episode gets a shot plan before its archive is made (owner's notes
+    30.11, item 105): one from the scene's own export is taken as it is, the others are
+    written by the text model now (slower, tokens are spent: the owner accepted it). Without
+    a model, or for a private chapter, a scene goes without one and the note says so."""
+    missing = [s for s in episode.scenes if not (s.shot_plan or {}).get("plan")]
+    if not missing:
+        return
+    try:
+        model = TextModel(session, project.id, "prompts")
+    except ModelNotConfigured:
+        return
+    options = ExportOptions()
+    for scene in missing:
+        chapter = session.get(Chapter, scene.chapter_id)
+        if chapter is None or chapter.private:
+            continue
+        try:
+            plan, _ = plan_scene(session, model, project, scene, chapter, options)
+        except Exception:  # noqa: BLE001 - the archive is made either way
+            session.rollback()
+            continue
+        if plan.shots:
+            keep_plan(session, scene, plan, options)
 
 
 def tidy(plan: Plan, duration: int, pictures: int) -> Plan:

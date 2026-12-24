@@ -9,7 +9,6 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.analysis.entities import norm
 from app.images import angles
 from app.images.styles import style_key, style_prompt
 from app.llm.calls import TextModel
@@ -25,6 +24,7 @@ from app.models import (
     Project,
     Scene,
 )
+from app.names import mentions, norm
 
 VIDEO_SYSTEM = """You write one prompt for an AI video generator that makes video with \
 sound: 5 to 15 seconds that bring a scene from a book to life.
@@ -159,19 +159,6 @@ def episode_text(session: Session, episode: Episode) -> str:
     start = min(s.paragraph_from for s in episode.scenes)
     end = max(s.paragraph_to for s in episode.scenes)
     return "\n\n".join(paragraphs_of(chapter)[start : end + 1])
-
-
-def _stem(name: str) -> str:
-    """Names change their endings in Slavic languages: match on the stem."""
-    return re.sub(r"(?<=.{3})[аяоеыиьйуюіaeo]$", "", name.strip().casefold())
-
-
-def mentions(text: str, name: str) -> bool:
-    """The name, with any Slavic ending, in the text."""
-    stem = _stem(name)
-    return len(stem) >= 3 and bool(
-        re.search(rf"(?<!\w){re.escape(stem)}\w{{0,3}}(?!\w)", text.casefold())
-    )
 
 
 def entities_in(session: Session, project_id: str, text: str, named: list[str]) -> list[str]:
@@ -909,3 +896,23 @@ def frame_prompt(prompt: str) -> str:
         "A single still frame, the opening moment of the first shot, no motion blur, "
         f"no text: {prompt}"
     )
+
+
+def frame_pictures(
+    session: Session, project: Project, scene: Scene, chapter: Chapter | None, extra_ids: list[str]
+) -> list[Image]:
+    """The pictures the first frame is drawn from: those attached in the scene's dialogue
+    first (owner's notes 30.11, item 106), then the scene's references, then the episode's,
+    each once and no more than a drawing takes."""
+    refs = [r.image for r in references(session, project, scene, chapter)] if chapter else []
+    attached = [
+        image
+        for image in (session.get(Image, i) for i in extra_ids)
+        if image is not None and image.project_id == project.id
+    ]
+    pictures, seen = [], set()
+    for image in [*attached, *refs, *episode_references(session, project, scene.episode)]:
+        if image.id not in seen:
+            seen.add(image.id)
+            pictures.append(image)
+    return pictures[: angles.DRAWING_LIMIT]

@@ -666,7 +666,7 @@ def test_rebuild_and_edit_a_sub_scene(client, session, book, monkeypatch):
 def test_a_scene_picked_from_the_proposals_is_broken_down_at_once(
     client, session, book, monkeypatch
 ):
-    monkeypatch.setattr("app.api.scenes.TextModel", lambda *a: BreakdownModel())
+    monkeypatch.setattr("app.scenes.splitting.TextModel", lambda *a: BreakdownModel())
     session.add(
         SceneSplit(
             chapter_id=book.mill.id,
@@ -979,7 +979,7 @@ def test_the_split_groups_related_scenes_into_episodes(client, session, book, mo
     def no_model(*args):
         raise RuntimeError("no model")
 
-    monkeypatch.setattr("app.api.scenes.TextModel", no_model)
+    monkeypatch.setattr("app.scenes.splitting.TextModel", no_model)
     url = f"/api/chapters/{book.mill.id}/scenes/proposals"
     first = client.post(f"{url}/1").json()
     second = client.post(f"{url}/0").json()
@@ -1000,7 +1000,7 @@ def test_a_long_stretch_marked_by_hand_becomes_an_episode(client, session, book,
         calls.append(1)
         return BreakdownModel()
 
-    monkeypatch.setattr("app.api.scenes.TextModel", model)
+    monkeypatch.setattr("app.scenes.splitting.TextModel", model)
     url = f"/api/chapters/{book.mill.id}/scenes"
     short = client.post(url, json={"paragraph_from": 0, "paragraph_to": 3, "title": "Ключ"})
     assert short.json()["episode_size"] == 1 and calls == []

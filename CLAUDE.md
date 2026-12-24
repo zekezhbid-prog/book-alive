@@ -35,6 +35,7 @@ backend/app/
   crypto.py          encryption of stored API keys
   auth.py            accounts (e-mail + password, registration only for ALLOWED_EMAILS, mailed
                      reset), owner check on every API call; off when ALLOWED_EMAILS is empty
+  names.py           comparing names and finding a name in a text, shared by analysis and scenes
   importing/         file -> paragraphs -> chapters, no AI
   services/versions.py  whole-book commits and rollback
   llm/registry.py    the only place that builds chat models and lists provider models

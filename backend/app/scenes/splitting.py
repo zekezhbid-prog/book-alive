@@ -9,17 +9,18 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.llm.calls import TextModel
+from app.llm.calls import ModelNotConfigured, TextModel, estimate_tokens
 from app.models import Chapter, Entity, Project, Scene, SceneSplit, now
+from app.names import mentions
 from app.scenes.service import (
     distinct_titles,
     entities_in,
     is_heading,
-    mentions,
     own_episode,
     paragraphs_of,
     project_title,
     set_subscenes,
+    spread,
     story_text,
 )
 
@@ -76,6 +77,22 @@ class SceneDraft(BaseModel):
 
 class SceneDrafts(BaseModel):
     scenes: list[SceneDraft]
+
+
+def split_estimate(session: Session, chapter: Chapter) -> tuple[int, int, int]:
+    """Tokens in and out a split of the chapter would take, and how many scenes it has now."""
+    overhead = 0
+    try:
+        overhead = TextModel(session, chapter.project_id, "prompts").request_overhead
+    except ModelNotConfigured:
+        pass
+    split = session.get(SceneSplit, chapter.id)
+    tokens = estimate_tokens(chapter.text)
+    return (
+        tokens + estimate_tokens(SPLIT_SYSTEM) + overhead,
+        max(300, tokens // 8),
+        len(split.proposals) if split else 0,
+    )
 
 
 def propose_scenes(session: Session, model: TextModel, chapter: Chapter) -> SceneSplit:
@@ -136,9 +153,9 @@ def propose_scenes(session: Session, model: TextModel, chapter: Chapter) -> Scen
     return split
 
 
-def scene_from_proposal(session: Session, chapter: Chapter, proposal: dict) -> Scene:
-    """The card of a proposal the user picked; picked twice, it is the same card."""
-    same = session.scalars(
+def _proposed_card(session: Session, chapter: Chapter, proposal: dict) -> Scene | None:
+    """The card made from this proposal of the chapter's current text, if any."""
+    return session.scalars(
         select(Scene).where(
             Scene.chapter_id == chapter.id,
             Scene.chapter_hash == chapter.content_hash,
@@ -147,6 +164,50 @@ def scene_from_proposal(session: Session, chapter: Chapter, proposal: dict) -> S
             Scene.origin == "auto",
         )
     ).first()
+
+
+def proposal_cards(session: Session, chapter: Chapter, split: SceneSplit) -> dict:
+    """Cards made from the split's proposals, by their (from, to) paragraphs."""
+    return {
+        (s.paragraph_from, s.paragraph_to): s.id
+        for s in session.scalars(
+            select(Scene).where(
+                Scene.chapter_id == chapter.id,
+                Scene.chapter_hash == split.chapter_hash,
+                Scene.origin == "auto",
+            )
+        )
+    }
+
+
+def pick_proposal(session: Session, chapter: Chapter, proposal: dict) -> Scene:
+    """One proposed scene becomes a card (or opens the card made from it before). A new card
+    is broken down at once (the press that makes it asks for it); one picked again keeps the
+    author's changes."""
+    same = _proposed_card(session, chapter, proposal)
+    if same is not None:
+        return same
+    scene = scene_from_proposal(session, chapter, proposal)
+    break_down_at_once(session, scene, chapter)
+    return scene
+
+
+def break_down_at_once(session: Session, scene: Scene, chapter: Chapter) -> None:
+    """Blocks for a card just made, by the light text model; without a model, or when it
+    fails, the card stays whole ("Rebuild" later). A private chapter is never sent."""
+    if chapter.private:
+        return
+    try:
+        model = TextModel(session, chapter.project_id, "prompts")
+        break_down(session, model, session.get(Project, scene.project_id), scene, chapter)
+        spread(session, scene)
+    except Exception:  # noqa: BLE001 - the card is made either way
+        session.rollback()
+
+
+def scene_from_proposal(session: Session, chapter: Chapter, proposal: dict) -> Scene:
+    """The card of a proposal the user picked; picked twice, it is the same card."""
+    same = _proposed_card(session, chapter, proposal)
     if same is not None:
         return same
     scene = Scene(
