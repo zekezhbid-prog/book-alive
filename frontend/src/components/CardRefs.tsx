@@ -134,7 +134,7 @@ function CardPicturePicker({
             {t('refs.pick.to_card', { name: card.name })}
           </button>
           <span className="spacer" />
-          <button className="btn ghost" onClick={onClose}>
+          <button className="btn" onClick={onClose}>
             {t('app.cancel')}
           </button>
           <button className="btn primary" disabled={images === null} onClick={() => onDone(ticked)}>

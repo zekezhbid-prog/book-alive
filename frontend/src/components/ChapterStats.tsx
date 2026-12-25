@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { api, type BookNumbers, type ChapterNumbers, type Project } from '../api'
 import { errorText, useI18n, type MessageKey } from '../i18n'
+import IconButton from './IconButton'
 import Overlay from './Overlay'
 
 interface Props {
@@ -133,11 +134,10 @@ function StatsDialog({ project, onClose }: { project: Project; onClose: () => vo
   return createPortal(
     <Overlay onClose={onClose} className="stack scroll stats-dialog">
         <div className="row">
-          <h2>{t('stats.title')}</h2>
-          <span className="spacer" />
-          <button className="btn ghost small" onClick={onClose}>
-            {t('app.close')}
-          </button>
+          <h2 className="grow">{t('stats.title')}</h2>
+          <IconButton label={t('app.close')} small onClick={onClose}>
+            ✕
+          </IconButton>
         </div>
         <p className="muted small">{t('stats.hint')}</p>
         {error && <p className="error">{error}</p>}

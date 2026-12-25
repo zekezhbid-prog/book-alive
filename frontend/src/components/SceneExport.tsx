@@ -118,7 +118,7 @@ export default function SceneExport({ scene, onClose }: { scene: Scene; onClose:
         {error && <p className="error small">{error}</p>}
         <div className="row wrap">
           <span className="spacer" />
-          <button className="btn ghost" disabled={busy} onClick={onClose}>
+          <button className="btn" disabled={busy} onClick={onClose}>
             {t('app.cancel')}
           </button>
           <button className="btn primary" disabled={busy} onClick={start}>

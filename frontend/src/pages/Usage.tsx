@@ -84,7 +84,7 @@ export default function Usage() {
           </p>
         )}
         <div className="row wrap usage-period">
-          <select value={range} onChange={(e) => setRange(e.target.value as Range)}>
+          <select className="input" value={range} onChange={(e) => setRange(e.target.value as Range)}>
             {RANGES.map((r) => (
               <option key={r} value={r}>
                 {t(`usage.range.${r}` as MessageKey)}
@@ -93,9 +93,9 @@ export default function Usage() {
           </select>
           {range === 'custom' && (
             <>
-              <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+              <input className="input" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
               <span className="muted">—</span>
-              <input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
+              <input className="input" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
             </>
           )}
         </div>

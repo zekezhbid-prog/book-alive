@@ -30,6 +30,11 @@ import DrawNotice, { DefaultDrawNotice } from '../components/DrawNotice'
 import { useDrawing } from '../components/useDrawing'
 import Overlay from '../components/Overlay'
 
+/** The address of a picture not kept on the server yet: it is made with the first words, so
+ * opening "Create new picture" and leaving adds no empty card (LOR-46). */
+const NEW = 'new'
+const BLANK: Illustration = { id: NEW, title: '', cover: '', created_at: '', messages: [] }
+
 /**
  * The "Pictures" section: illustrations of the book as a board of cards. A card is added by
  * hand; inside it the user says what to draw, the model finds the moment of the book, who
@@ -43,6 +48,8 @@ export default function Illustrations() {
   const [items, setItems] = useState<IllustrationBrief[] | null>(null)
   const [error, setError] = useState('')
   const base = `/projects/${projectId}/images`
+  // The picture whose dialogue began at /images/new: its address changes, the dialogue stays.
+  const [begun, setBegun] = useState('')
 
   useEffect(() => {
     const fail = (e: unknown) => setError(errorText(t, e))
@@ -52,13 +59,9 @@ export default function Illustrations() {
 
   if (!project) return <main className="page muted">{error || t('app.loading')}</main>
 
-  const add = async () => {
-    try {
-      const made = await api.createIllustration(projectId)
-      navigate(`${base}/${made.id}`)
-    } catch (e) {
-      setError(errorText(t, e))
-    }
+  const add = () => {
+    setBegun('')
+    navigate(`${base}/${NEW}`)
   }
 
   return (
@@ -79,8 +82,12 @@ export default function Illustrations() {
         {!illustrationId && <DefaultDrawNotice hasStyle={Boolean(project.style_id)} />}
         {illustrationId ? (
           <IllustrationChat
-            key={illustrationId}
+            key={illustrationId === begun ? NEW : illustrationId}
             id={illustrationId}
+            onMade={(id) => {
+              setBegun(id)
+              navigate(`${base}/${id}`, { replace: true })
+            }}
             project={project}
             onClose={() => navigate(base)}
             onDeleted={() => navigate(base)}
@@ -110,6 +117,8 @@ export default function Illustrations() {
 interface ChatProps {
   id: string
   project: Project
+  /** The new picture was made on the server and has an id now. */
+  onMade: (id: string) => void
   onClose: () => void
   onDeleted: () => void
   /** An empty picture was removed on the way out; the list is read again. */
@@ -117,9 +126,9 @@ interface ChatProps {
 }
 
 /** The dialogue of one picture: the user's words, the model's questions and plans, pictures. */
-function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatProps) {
+function IllustrationChat({ id, project, onMade, onClose, onDeleted, onDropped }: ChatProps) {
   const { t } = useI18n()
-  const [item, setItem] = useState<Illustration | null>(null)
+  const [item, setItem] = useState<Illustration | null>(id === NEW ? BLANK : null)
   const [text, setText] = useState('')
   // The place of a moment put in by "Pick from the book": sent with the words, so the book is
   // not searched for it again (owner's notes 03.12, item 136). An emptied field drops it.
@@ -141,7 +150,19 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
   const end = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
 
+  // Set once this window has made its picture: the dialogue is here already, nothing to read.
+  const madeHere = useRef(false)
+  // The window may be closed while the picture is being made: then its address is not opened.
+  const open = useRef(true)
   useEffect(() => {
+    open.current = true
+    return () => {
+      open.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (id === NEW || madeHere.current) return
     api.illustration(id).then(setItem, (e) => setError(errorText(t, e)))
   }, [id, t])
   // A picture left with no dialogue and no image is not kept (owner's notes 28.11, item 62):
@@ -156,7 +177,7 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
   useEffect(
     () => () => {
       const last = latest.current
-      if (last && last.id === id && last.messages.length === 0) {
+      if (last && last.id !== NEW && last.id === id && last.messages.length === 0) {
         api.deleteIllustration(id).then(() => dropped.current(), () => {})
       }
     },
@@ -189,7 +210,7 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
     // The picture drawn last goes with the next one, unless the user removed it (item 58).
     const previous = [...current.messages].reverse().find((m) => m.image_id)?.image_id ?? ''
     setItem(
-      await api.drawIllustration(id, size, skip.includes(previous) ? '' : previous, skip, attached.map((a) => a.id), drawModel),
+      await api.drawIllustration(current.id, size, skip.includes(previous) ? '' : previous, skip, attached.map((a) => a.id), drawModel),
     )
     // Attached for this drawing; the picture just drawn carries them on (item 58).
     setAttached([])
@@ -219,14 +240,23 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
     const from = source
     setSource(null)
     setPicked(Boolean(from))
+    let target = id === NEW ? '' : id
     try {
-      const answered = await api.askIllustration(id, words, from ?? undefined)
+      if (!target) {
+        target = (await api.createIllustration(project.id)).id
+        madeHere.current = true
+        if (open.current) onMade(target)
+        // The name typed before the first words.
+        if (item?.title) await api.renameIllustration(target, item.title)
+      }
+      const answered = await api.askIllustration(target, words, from ?? undefined)
       setItem(answered)
       setBusy('')
       if (!showPrompt) await draw(answered)
     } catch (e) {
       setError(errorText(t, e))
-      api.illustration(id).then(setItem, () => {})
+      if (target) api.illustration(target).then(setItem, () => {})
+      else setText(words)
     }
     setBusy('')
   }
@@ -246,6 +276,11 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
   const rename = async () => {
     if (name === null || !item) return
     if (name.trim() === item.title) return setName(null)
+    if (id === NEW) {
+      // Kept here until the first words make the picture.
+      setItem({ ...item, title: name.trim() })
+      return setName(null)
+    }
     try {
       setItem(await api.renameIllustration(id, name))
     } catch (e) {
@@ -254,6 +289,7 @@ function IllustrationChat({ id, project, onClose, onDeleted, onDropped }: ChatPr
     setName(null)
   }
   const remove = async () => {
+    if (id === NEW) return onDeleted()
     if (!(await askDelete(t('images.delete.confirm')))) return
     try {
       await api.deleteIllustration(id)

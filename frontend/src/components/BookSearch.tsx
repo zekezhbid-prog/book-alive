@@ -5,6 +5,10 @@ import { errorText, useI18n } from '../i18n'
 import { markMatches } from '../markMatches'
 import { SearchIcon } from './icons'
 
+/** A hit without the underscores that mark italics in plain-text books (`_word_`); one inside
+ * a word stays. */
+const plain = (text: string) => text.replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
+
 /** Search through the book's text, in the top bar: the hits drop down under the field and
  * a click opens the chapter at the found paragraph. */
 export default function BookSearch({ projectId }: { projectId: string }) {
@@ -60,6 +64,7 @@ export default function BookSearch({ projectId }: { projectId: string }) {
         className="input"
         type="search"
         placeholder={t('book.search')}
+        title={t('book.search')}
         aria-label={t('book.search')}
         value={query}
         onFocus={() => setOpen(true)}
@@ -78,7 +83,7 @@ export default function BookSearch({ projectId }: { projectId: string }) {
                 {hits.map((hit, i) => (
                   <button key={i} className="hit" onClick={() => go(hit)}>
                     <span className="faint small">{hit.chapter_title || t('book.untitled')}</span>
-                    <span className="book-quote">…{markMatches(hit.snippet, query, (text) => [text])}…</span>
+                    <span className="book-quote">…{markMatches(plain(hit.snippet), query, (text) => [text])}…</span>
                   </button>
                 ))}
               </nav>

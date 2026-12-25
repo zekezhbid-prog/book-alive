@@ -41,6 +41,7 @@ export default function Settings() {
   const [settings, setSettings] = useState<ModelSettings | null>(null);
   const [error, setError] = useState("");
   const [accounts, setAccounts] = useState(false);
+  const [langSaved, setLangSaved] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   // Opened from inside a project (the account menu adds ?project=<id>).
   const [params, setParams] = useSearchParams();
@@ -119,12 +120,22 @@ export default function Settings() {
       <div className="stack settings-tab" hidden={tab !== "general"}>
         {projectId && <ProjectTitle projectId={projectId} onError={fail} />}
 
-        <section className="panel pad row">
-          <h2 className="grow">{t("settings.language")}</h2>
+        <section className="panel pad row lang-row">
+          {/* Also in English: whoever landed in a language they cannot read finds it (LOR-46). */}
+          <h2 className="grow">
+            {t("settings.language")}
+            {lang !== "en" && <span lang="en"> / Language</span>}
+          </h2>
+          <span className="muted small" role="status">
+            {langSaved && t("app.saved")}
+          </span>
           <select
             className="input lang-select"
             value={lang}
-            onChange={(e) => setLang(e.target.value as Lang)}
+            onChange={(e) => {
+              setLang(e.target.value as Lang);
+              setLangSaved(true);
+            }}
             aria-label={t("settings.language")}
           >
             {LANGS.map((code) => (

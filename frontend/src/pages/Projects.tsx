@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, type Mode, type ProjectBrief } from '../api'
 import { errorText, useI18n } from '../i18n'
 import { askDelete } from '../dialogs'
+import { TrashIcon } from '../components/icons'
 import Modal, { ModalActions } from '../components/Modal'
 
 export default function Projects() {
@@ -66,7 +67,7 @@ export default function Projects() {
               </div>
             </Link>
             <button className="btn ghost small danger" onClick={() => remove(project)}>
-              {t('app.delete')}
+              <TrashIcon /> {t('app.delete')}
             </button>
           </div>
         ))}

@@ -1034,6 +1034,32 @@ p.lacks { font: 14px/1.5 var(--sans); color: var(--muted); }
   .btn.icon-btn.row-action { width: 44px; height: 44px; min-width: 44px; }
   .chapter-row-actions { padding: 0; }
 }
+/* LOR-45: the style names are set like the other titles; the usage period keeps its own width. */
+.settings-tab .mode-option > b { font: 700 19px/1.25 var(--display); letter-spacing: 0.3px; color: var(--gold-light); }
+.usage-period .input { width: auto; }
+/* LOR-45: one gold focus ring on every field, the search and the lists too. */
+.input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+/* LOR-45: a short list of cards on a tablet: the dark ground reaches the bottom of the screen,
+   no seam with the bare wall below it. */
+@media (max-width: 900px) {
+  #root:has(.entity-index) { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+  #root > .entity-index { flex: 1 0 auto; grid-template-rows: auto 1fr; }
+}
+/* LOR-46: on a phone "Cancel" and the main button share a row of their own, under the window's
+   extra button ("From a file"). */
+@media (max-width: 640px) {
+  .modal-actions:has(> .btn + .spacer) > .spacer { flex: 1 0 100%; }
+  .modal-actions:has(> .btn + .spacer) > .spacer ~ .btn { flex: 1 1 0; justify-content: center; }
+}
 /* 05.12, item 164: a confirmation ("Delete?") is always in front, also over a check window,
    which is put into the page after it. */
 .overlay:has(.dialog.ask) { z-index: 90; }
+/* LOR-79 follow-up: on a phone the language title gets its own line (the saved note no longer sits on it),
+   and the style tiles may shrink to the panel instead of pushing the right column out. */
+@media (max-width: 640px) {
+  .lang-row { flex-wrap: wrap; }
+  .lang-row > h2 { flex: 1 1 100%; }
+  .settings-tab .style-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-tab .mode-option { min-width: 0; }
+  .settings-tab .mode-option > b { font-size: 16px; overflow-wrap: anywhere; }
+}

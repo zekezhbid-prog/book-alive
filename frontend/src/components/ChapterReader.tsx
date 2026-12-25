@@ -165,8 +165,11 @@ export default function ChapterReader({
       <ClapperIcon />
     </IconButton>
   )
-  // The state is the tooltip, no text by the lock (owner's notes 27.11, item 24).
-  const privateLabel = chapter.private ? t('chapter.private.on') : t('chapter.private.off')
+  // No text by the lock (owner's notes 27.11, item 24): the tooltip says the state, then what
+  // a press does. The name stays the same, `aria-pressed` carries the state (LOR-46).
+  const privateHint = chapter.private
+    ? `${t('chapter.private.on')}. ${t('chapter.private.do_open')}`
+    : `${t('chapter.private.off')}. ${t('chapter.private.do_close')}`
 
   return (
     <article className="chapter" ref={article} onMouseUp={readSelection}>
@@ -186,9 +189,9 @@ export default function ChapterReader({
           </>
         )}
         <IconButton
-          label={privateLabel} small on={chapter.private}
+          label={t('chapter.private.on')} small on={chapter.private}
           onClick={togglePrivate}
-          title={t(chapter.private ? 'chapter.private.do_open' : 'chapter.private.do_close')}
+          title={privateHint}
           aria-pressed={chapter.private}
         >
           <LockIcon open={!chapter.private} />
