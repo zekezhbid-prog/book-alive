@@ -32,7 +32,7 @@ export default function Book() {
   const [project, setProject] = useState<Project | null>(() => peek.project(projectId) ?? null)
   const view = useView({ id: projectId, mode: project?.mode ?? 'writer' })
   const [side, setSide] = useSide(projectId)
-  // The cross of the checklist or versions closes the panel; nothing opens in its place.
+  // Крестик и переход к тексту закрывают панель, не раскрывая чат.
   const closeSide = () => setSide('chat')
   const editor = useRef<EditorControl | null>(null)
 
@@ -81,9 +81,12 @@ export default function Book() {
   // A link to a paragraph (a quote on a card, a citation in the chat, a search hit) is
   // shown in the reading view even in a writer project: the editor cannot highlight.
   const highlighted = searchParams.has('p') ? Number(searchParams.get('p')) : undefined
-  const writing = project.mode === 'writer' && view === 'writer' && highlighted === undefined
+  const writerView = project.mode === 'writer' && view === 'writer'
+  const writing = writerView && highlighted === undefined
   const shown = chapter?.id === activeId ? chapter : null
-  const sidePanel = writing && (side === 'versions' || side === 'review')
+  // The panels follow the header buttons, which show for the saved writer view: they open
+  // beside the highlighted paragraph too.
+  const sidePanel = writerView && (side === 'versions' || side === 'review')
   const open = (id: string) => navigate(`/projects/${projectId}/chapters/${id}`)
   const setView = async (next: View) => {
     // The other view is drawn from what the server has, so the draft must be there first.
@@ -229,7 +232,12 @@ export default function Book() {
             {side === 'versions' ? (
               <VersionsPanel project={project} onChanged={() => afterStructureChange()} onError={fail} />
             ) : (
-              <ReviewPanel project={project} chapterId={activeId} onChanged={() => afterStructureChange()} />
+              <ReviewPanel
+                project={project}
+                chapterId={activeId}
+                onClose={closeSide}
+                onChanged={() => afterStructureChange()}
+              />
             )}
           </aside>
         )}

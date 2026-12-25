@@ -81,7 +81,10 @@ export default function ChapterReader({
   const article = useRef<HTMLElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   // Set by the arrows below: the bar was pinned (the text scrolled past the chapter's top).
-  const pinned = (useLocation().state as { pinned?: boolean } | null)?.pinned === true
+  const { state, key } = useLocation()
+  const pinned = (state as { pinned?: boolean } | null)?.pinned === true
+  // При повторном «Открыть место» адрес тот же, но читатель уже мог прокрутить текст.
+  const jump = highlighted === undefined ? undefined : key
   useEffect(() => {
     const still = !!article.current && getComputedStyle(article.current).position === 'fixed'
     // On a phone only the text moves: scrollIntoView would also shift the page under the
@@ -100,9 +103,7 @@ export default function ChapterReader({
     // page was short and the scroll fell back to the top; the new text starts under the bar.
     if (pinned || (article.current?.getBoundingClientRect().top ?? 0) < 0)
       article.current?.scrollIntoView({ block: 'start' })
-    // Only a new chapter or paragraph scrolls; `pinned` comes with the chapter's address.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [highlighted, chapter.id])
+  }, [highlighted, chapter.id, jump, pinned])
 
   const readSelection = () => {
     const selection = window.getSelection()

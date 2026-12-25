@@ -339,6 +339,8 @@ article.chapter .quote { color: var(--muted); }
 article.chapter .split { background: rgba(240, 226, 190, 0.9); color: #3a2612; }
 article.chapter mark { background: rgba(200, 140, 40, 0.45); color: #1e1407; }
 .chapter p.muted, .chapter p.faint { color: var(--muted); }
+/* LOR-81: the small "chars · Saved" line is thin type on the darker edge of the page: ink colour. */
+article.chapter .chapter-status { color: var(--text); }
 .quote { border-left-color: rgba(170, 128, 66, 0.5); }
 .quote:hover { border-left-color: var(--accent); }
 
@@ -956,14 +958,18 @@ p.lacks { font: 14px/1.5 var(--sans); color: var(--muted); }
 .card-refs .btn.card-refs-add, .card-refs .btn.card-refs-add:hover { width: 44px; height: 44px; min-width: 44px; border: 1px dashed var(--accent-line); background: transparent; box-shadow: none; color: var(--accent); }
 .card-refs-pics .link-button { text-align: left; flex: 1 1 12rem; font: 14px/1.4 var(--sans); }
 .link-button { text-align: left; }
-/* Narrower browsers (901-1439px): the title shrinks, the tabs lose their icons and come closer,
+/* Narrower browsers (901-1679px): the title shrinks, the tabs lose their icons and come closer,
    so the search never runs into the account button once the tabs start after the left column. */
-@media (min-width: 901px) and (max-width: 1439px) {
+@media (min-width: 901px) and (max-width: 1679px) {
   .topbar .book-title { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .topbar .tabs { margin-left: 12px; flex: none; }
   .topbar .tab svg { display: none; }
   .topbar .tab { padding: 0 9px; }
   .topbar .book-search { min-width: 120px; }
+}
+/* LOR-80: up to 1679 px tighter tabs leave room for the title in illustrator view and a scrollbar. */
+@media (min-width: 1100px) and (max-width: 1679px) {
+  .topbar .tab { padding: 0 7px; }
 }
 /* LOR-23: on a computer a long book title gives way first, then the tabs (they scroll
    sideways), so the search keeps its place left of the account button at any width. */
@@ -982,6 +988,10 @@ p.lacks { font: 14px/1.5 var(--sans); color: var(--muted); }
   .topbar .brand { width: auto; margin-left: 0; }
   .topbar .book-title { display: none; }
   .topbar .tabs { margin-left: 0; overflow: visible; }
+}
+/* LOR-80: up to 1439 px the search is an icon too, so the named mode switch, the tabs and a
+   short book title all fit at 1280. */
+@media (min-width: 901px) and (max-width: 1439px) {
   /* The whole box opens to the left (the negative margin keeps its place in the row at 38px),
      so the magnifier and the text sit in it as in any other search field. */
   .topbar .book-search { flex: none; z-index: 2; width: 38px; min-width: 38px; height: 38px; }
@@ -1008,6 +1018,12 @@ p.lacks { font: 14px/1.5 var(--sans); color: var(--muted); }
 .topbar .segmented.icons button { flex-direction: column; gap: 1px; }
 .view-label { font: 600 11px/1.1 var(--sans); }
 @media (min-width: 901px) and (max-width: 1099px) { .view-label { display: none; } }
+/* LOR-80: on a computer two words pushed the tabs out, so only the mode in use is named;
+   the other one keeps its icon and tooltip. */
+@media (min-width: 1100px) {
+  .topbar .segmented.icons button:not(.active) .view-label { display: none; }
+  .topbar .segmented.icons button { padding: 6px 8px; }
+}
 
 @media (max-width: 900px) {
   /* LOR-17: the checklist and versions cover the screen, like the chat, instead of opening
@@ -1015,6 +1031,19 @@ p.lacks { font: 14px/1.5 var(--sans); color: var(--muted); }
   .workspace > .side { position: fixed; inset: 0; z-index: 50; min-height: 0; border-top: 0; overflow-y: auto; overscroll-behavior: contain; }
   .workspace > .side > .side-close { position: fixed; }
   html:has(.workspace.with-side), body:has(.workspace.with-side) { overflow: hidden; }
+  /* LOR-17: в подсвеченной главе писателя оставляем над текстом две кнопки из строки вкладок. */
+  #root:has(.workspace.reading-open):has(.topbar .tool-tab) {
+    --writer-tools: 44px;
+    .topbar > :not(.topbar-slot), .topbar-slot > :not(.tabs), .topbar .tabs > :not(.tool-tab) { display: none; }
+    .topbar { padding: 0; min-height: 0; }
+    .topbar .tabs { height: var(--writer-tools); padding: 0; mask-image: none; }
+    .topbar .tabs .tool-tab { flex: 1; justify-content: center; }
+    .workspace.reading-open > .reading > article.chapter {
+      top: var(--writer-tools);
+      height: calc(100vh - var(--writer-tools));
+      height: calc(100dvh - var(--writer-tools));
+    }
+  }
   /* LOR-26: tabs scrolled away on the left fade like those on the right. */
   .topbar .tabs[data-scrolled] {
     -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 40px, #000 calc(100% - 40px), transparent 100%);
@@ -1061,5 +1090,9 @@ p.lacks { font: 14px/1.5 var(--sans); color: var(--muted); }
   .lang-row > h2 { flex: 1 1 100%; }
   .settings-tab .style-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-tab .mode-option { min-width: 0; }
-  .settings-tab .mode-option > b { font-size: 16px; overflow-wrap: anywhere; }
+  /* LOR-87: a long name wraps between words, never inside one ("Книжная иллюстрация"). */
+  .settings-tab .mode-option > b { font-size: 15px; letter-spacing: 0; overflow-wrap: break-word; }
+}
+@media (max-width: 379px) {
+  .settings-tab .style-grid { grid-template-columns: minmax(0, 1fr); }
 }

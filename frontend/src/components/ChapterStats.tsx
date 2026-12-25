@@ -1,6 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useNavigate } from 'react-router-dom'
 import { api, type BookNumbers, type ChapterNumbers, type Project } from '../api'
 import { errorText, useI18n, type MessageKey } from '../i18n'
 import IconButton from './IconButton'
@@ -9,6 +8,7 @@ import Overlay from './Overlay'
 interface Props {
   project: Project
   busy?: boolean
+  onOpenPlace: (chapterId: string, paragraph?: number) => void
 }
 
 type Metric = 'words' | 'avg_sentence' | 'dialogue'
@@ -40,7 +40,7 @@ const formatter = (lang: string) => {
 const BARE_TITLE = /^((глава|раздзел|chapter|часть|частка|part)\s+)?[\divxlc]+\.?$/i
 
 /** Free numbers by chapter: a button in the checks column and a wide window with a chart. */
-export default function ChapterStats({ project, busy }: Props) {
+export default function ChapterStats({ project, busy, onOpenPlace }: Props) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   return (
@@ -48,14 +48,18 @@ export default function ChapterStats({ project, busy }: Props) {
       <button className="btn badge-btn" disabled={busy} onClick={() => setOpen(true)}>
         <span className="grow">{t('stats.title')}</span>
       </button>
-      {open && <StatsDialog project={project} onClose={() => setOpen(false)} />}
+      {open && <StatsDialog project={project} onClose={() => setOpen(false)} onOpenPlace={onOpenPlace} />}
     </div>
   )
 }
 
-function StatsDialog({ project, onClose }: { project: Project; onClose: () => void }) {
+interface StatsDialogProps extends Pick<Props, 'project' | 'onOpenPlace'> {
+  onClose: () => void
+}
+
+// Крестик возвращает к чек-листу, а выбор фразы открывает текст книги.
+function StatsDialog({ project, onClose, onOpenPlace }: StatsDialogProps) {
   const { t, lang } = useI18n()
-  const navigate = useNavigate()
   const num = useCallback((v: number) => formatter(lang)(v), [lang])
   // «Глава 4» rather than «Глава 4 «Глава 4»» when the title is just the number.
   const chapterName = useCallback(
@@ -105,10 +109,6 @@ function StatsDialog({ project, onClose }: { project: Project; onClose: () => vo
     return indexed.sort((a, b) => (sort.down ? b.c[key] - a.c[key] : a.c[key] - b.c[key]))
   }, [chapters, sort])
 
-  const go = (chapterId: string, paragraph?: number) => {
-    onClose()
-    navigate(`/projects/${project.id}/chapters/${chapterId}` + (paragraph === undefined ? '' : `?p=${paragraph}`))
-  }
   const pick = (id: string) => {
     setChosen((current) => (current === id ? null : id))
     // The details open under the row: bring both into view.
@@ -225,7 +225,7 @@ function StatsDialog({ project, onClose }: { project: Project; onClose: () => vo
                       {chosen === c.chapter_id && (
                         <tr className="stats-detail" id={`stats-detail-${c.chapter_id}`}>
                           <td colSpan={7}>
-                            <Detail num={num} chapter={c} onOpen={(p) => go(c.chapter_id, p)} />
+                            <Detail num={num} chapter={c} onOpen={(p) => onOpenPlace(c.chapter_id, p)} />
                           </td>
                         </tr>
                       )}

@@ -22,6 +22,7 @@ import IconButton from './IconButton'
 
 interface Props {
   project: Project
+  onClose: () => void
   /** The chapter open in the book: ticked when a check window opens. */
   chapterId?: string
   /** Called after "Fix all" changed chapter text on the server. */
@@ -71,8 +72,9 @@ interface Job {
 
 /** Manuscript checks for the writer: a column of buttons, each opening its own window.
  * Only "Fix all" changes the book, and only typesetting. */
-export default function ReviewPanel({ project, chapterId, onChanged }: Props) {
+export default function ReviewPanel({ project, chapterId, onClose, onChanged }: Props) {
   const { t } = useI18n()
+  const navigate = useNavigate()
   const [offer, setOffer] = useState<ReviewChecks | null>(null)
   const [open, setOpen] = useState<ReviewKind | null>(null)
   const [job, setJob] = useState<Job | null>(null)
@@ -85,6 +87,13 @@ export default function ReviewPanel({ project, chapterId, onChanged }: Props) {
   useEffect(() => {
     api.reviewChecks(project.id).then(setOffer, (e) => setLoadError(errorText(t, e)))
   }, [project.id, t])
+
+  // Вместе с панелью закрывается и окно проверки или статистики, даже при переходе к тому же абзацу.
+  const openPlace = (id: string, paragraph?: number) => {
+    onClose()
+    const query = paragraph === undefined ? '' : `?p=${paragraph}`
+    navigate(`/projects/${project.id}/chapters/${id}${query}`)
+  }
 
   const show = (kind: ReviewKind, run: ReviewRun | null) =>
     setShown((all) => {
@@ -146,7 +155,7 @@ export default function ReviewPanel({ project, chapterId, onChanged }: Props) {
           {offer?.checks.some((c) => c.kind === kind && c.engine === 'ai') && <AiMark title={t('review.engine.ai')} />}
         </button>
       ))}
-      <ChapterStats project={project} busy={busy} />
+      <ChapterStats project={project} busy={busy} onOpenPlace={openPlace} />
       <BetaReader project={project} chapterId={chapterId} busy={job !== null} onBusy={setBetaBusy} />
       {open && offer && (
         // The cross of a result goes back to this check's window, where a new one starts;
@@ -166,7 +175,7 @@ export default function ReviewPanel({ project, chapterId, onChanged }: Props) {
                   project={project}
                   run={shown[open]}
                   onRun={(next) => show(open, next)}
-                  onLeave={() => setOpen(null)}
+                  onOpenPlace={openPlace}
                   onChanged={onChanged}
                 />
               ) : (
@@ -213,15 +222,13 @@ interface ResultProps {
   project: Project
   run: ReviewRun
   onRun: (run: ReviewRun) => void
-  /** A remark's place was opened in the book: the window steps aside. */
-  onLeave: () => void
+  onOpenPlace: (chapterId: string, paragraph?: number) => void
   onChanged?: () => void
 }
 
 /** The remarks of one check, new or kept, with "Fix all" for typesetting. */
-function RunResult({ project, run, onRun, onLeave, onChanged }: ResultProps) {
+function RunResult({ project, run, onRun, onOpenPlace, onChanged }: ResultProps) {
   const { t } = useI18n()
-  const navigate = useNavigate()
   const [fixing, setFixing] = useState(false)
   const [fixed, setFixed] = useState('')
   const [error, setError] = useState('')
@@ -283,13 +290,7 @@ function RunResult({ project, run, onRun, onLeave, onChanged }: ResultProps) {
                   key={i}
                   className="hit"
                   title={t('review.open')}
-                  onClick={() => {
-                    onLeave()
-                    navigate(
-                      `/projects/${project.id}/chapters/${place.chapter_id}` +
-                        (place.paragraph === null ? '' : `?p=${place.paragraph}`),
-                    )
-                  }}
+                  onClick={() => onOpenPlace(place.chapter_id, place.paragraph ?? undefined)}
                 >
                   <span className="small">{place.chapter_title}</span>
                   <span className="faint small book-quote">«{place.quote}»</span>
