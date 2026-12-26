@@ -1,8 +1,9 @@
 // The search dialog of the cards' page (characters, locations, items): which chapters to
 // read, what it costs, start. Used by pages/Entities.tsx.
 import { useEffect, useState } from 'react'
-import { api, type EntityKind, type Estimate, type Project, type Run } from '../api'
+import { api, type EntityKind, type Project, type Run } from '../api'
 import AiNotice from './AiNotice'
+import EstimateNotice, { useEstimate } from './EstimateNotice'
 import SelectAll from './SelectAll'
 import { errorText, useI18n } from '../i18n'
 import Overlay from './Overlay'
@@ -22,7 +23,6 @@ interface DialogProps {
 export function RunDialog({ aiReady, project, kind, initial, onClose, onStarted }: DialogProps) {
   const { t } = useI18n()
   const [selected, setSelected] = useState(() => new Set(initial))
-  const [estimate, setEstimate] = useState<Estimate | null>(null)
   const [fresh, setFresh] = useState(false)
   const [error, setError] = useState('')
   // Chapters already read stay ticked when adding: their answers are reused for free and the
@@ -49,30 +49,7 @@ export function RunDialog({ aiReady, project, kind, initial, onClose, onStarted 
   const ids = open.filter((c) => selected.has(c.id) || locked(c.id)).map((c) => c.id)
   const idsKey = ids.join(',')
 
-  // The old estimate stays on screen while the new one is counted (by the server, from the
-  // text length, no model involved), so the dialog keeps its size under the mouse.
-  const [counting, setCounting] = useState(false)
-  useEffect(() => {
-    if (!idsKey) return
-    let stale = false
-    setCounting(true)
-    const timer = setTimeout(
-      () =>
-        api.estimate(project.id, kind, idsKey.split(','), fresh).then(
-          (result) => {
-            if (stale) return
-            setEstimate(result)
-            setCounting(false)
-          },
-          (e) => !stale && setError(errorText(t, e)),
-        ),
-      300,
-    )
-    return () => {
-      stale = true
-      clearTimeout(timer)
-    }
-  }, [idsKey, project.id, kind, fresh, t])
+  const cost = useEstimate(idsKey && `${idsKey}|${fresh}`, () => api.estimate(project.id, kind, ids, fresh))
 
   // Going from scratch keeps the read chapters ticked: they are what gets read again.
   const chooseMode = (value: boolean) => {
@@ -140,30 +117,7 @@ export function RunDialog({ aiReady, project, kind, initial, onClose, onStarted 
             </label>
           ))}
         </div>
-        <div className={`notice estimate ${counting ? 'counting' : ''}`}>
-          <b>{t('run.estimate')}</b>
-          {!idsKey ? (
-            <div>{t('error.no_chapters_selected')}</div>
-          ) : !estimate ? (
-            <div>{t('run.estimate.loading')}</div>
-          ) : (
-            <>
-              <div>
-                {estimate.requests === 0
-                  ? t('run.estimate.free')
-                  : t('run.estimate.body', {
-                      requests: estimate.requests,
-                      input: number(estimate.input_tokens),
-                      output: number(estimate.output_tokens),
-                    })}
-              </div>
-              {estimate.cached > 0 && estimate.requests > 0 && (
-                <div>{t('run.estimate.cached', { n: estimate.cached })}</div>
-              )}
-              {estimate.requests > 0 && <div className="muted small">{t('run.estimate.note')}</div>}
-            </>
-          )}
-        </div>
+        <EstimateNotice cost={cost} chosen={!!idsKey} />
         <AiNotice ready={aiReady} />
         {error && <p className="error">{error}</p>}
         <div className="row">
@@ -171,7 +125,7 @@ export function RunDialog({ aiReady, project, kind, initial, onClose, onStarted 
           <button className="btn" onClick={onClose}>
             {t('app.cancel')}
           </button>
-          <button className="btn primary" disabled={!idsKey || !estimate || counting || aiReady === false} onClick={start}>
+          <button className="btn primary" disabled={!idsKey || !cost.ready || aiReady === false} onClick={start}>
             {t('run.start')}
           </button>
         </div>

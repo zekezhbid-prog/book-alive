@@ -1,12 +1,10 @@
 import asyncio
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from app import auth, slowlog
+from app import auth, frontend, slowlog
 from app.analysis import runner
 from app.api import (
     analysis,
@@ -60,21 +58,4 @@ app.include_router(usage.router)
 
 # In production the API also serves the built frontend; in development Vite does.
 if settings.frontend_dist.is_dir():
-    app.mount("/assets", StaticFiles(directory=settings.frontend_dist / "assets"), name="assets")
-
-    @app.get("/{path:path}", include_in_schema=False)
-    def spa(path: str) -> FileResponse:
-        if path.startswith("api/"):
-            raise HTTPException(404)
-        static = settings.frontend_dist / path
-        if (
-            path
-            and static.is_file()
-            and static.resolve().is_relative_to(settings.frontend_dist.resolve())
-        ):
-            return FileResponse(static)
-        # Asset names carry a content hash; the page itself must be revalidated so a
-        # rebuilt frontend reaches the browser without a hard reload.
-        return FileResponse(
-            settings.frontend_dist / "index.html", headers={"Cache-Control": "no-cache"}
-        )
+    frontend.serve(app, settings.frontend_dist)

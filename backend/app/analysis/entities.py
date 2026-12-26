@@ -25,7 +25,7 @@ from app.analysis import prompts
 from app.db import release_connection
 from app.images import store
 from app.llm import parallel
-from app.llm.calls import BadModelOutput, TextModel, estimate_tokens
+from app.llm.calls import BadModelOutput, Estimate, TextModel, estimate_tokens
 from app.models import (
     FACT_PERMANENT,
     FACT_PROFILE,
@@ -187,14 +187,6 @@ def start_fresh(session: Session, project_id: str, chapters: list[Chapter], kind
 # ---------- estimate ----------
 
 
-class Estimate(BaseModel):
-    chapters: int
-    cached: int  # already read with the same text: free
-    requests: int
-    input_tokens: int
-    output_tokens: int
-
-
 def estimate(
     session: Session,
     chapters: list[Chapter],
@@ -207,17 +199,15 @@ def estimate(
     system_tokens = (
         estimate_tokens(prompts.extract_system(kind)) + PROMPT_OVERHEAD_TOKENS + request_overhead
     )
-    result = Estimate(chapters=len(chapters), cached=0, requests=0, input_tokens=0, output_tokens=0)
+    result = Estimate(chapters=len(chapters))
     for chapter in chapters:
         if not chapter.text.strip() or (not fresh and _cached(session, chapter, kind)):
             result.cached += 1
             continue
         for part in chunks(chapter.text):
             tokens = estimate_tokens(part)
-            result.requests += 1
-            result.input_tokens += tokens + system_tokens
             # Observed on prose: the answer runs to roughly a fifth of the chapter.
-            result.output_tokens += max(300, tokens // 5)
+            result.add(tokens + system_tokens, max(300, tokens // 5))
     if result.requests:
         result.requests += 2  # the final passes: merging duplicate names, describing the cards
         result.input_tokens += 4000 + request_overhead

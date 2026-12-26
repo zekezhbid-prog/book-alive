@@ -7,59 +7,12 @@ to the beginning of the story. On import the block becomes a chapter of its own 
 carries their text.
 """
 
-import re
 from dataclasses import replace
 
 from app.importing.chapters import DetectedChapter
+from app.importing.personal import personal_block
 
 PRIVATE_TITLE = "Личные данные автора"
-# The block must start the book: only the first paragraphs are looked at.
-WINDOW = 12
-# A title page is short lines; a paragraph of prose ends the block.
-LINE_CHARS = 250
-
-_DIGITS = re.compile(r"\d")
-_SIGNALS = {
-    # Strong: never in a story by chance.
-    "phone": re.compile(r"(?<![\w.])\+?\d[\d\s()\-]{7,}\d(?![\w.])"),
-    "email": re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"),
-    "id": re.compile(r"\b\d{7}[A-ZА-Я]\d{3}[A-ZА-Я]{2}\d\b"),
-    "passport": re.compile(r"\b(паспорт|пашпарт|passport)|\b[A-ZА-Я]{2}\s?\d{7}\b", re.IGNORECASE),
-    # Weak: may be in a story, count only next to a strong one.
-    "date": re.compile(r"\b\d{1,2}\.\d{1,2}\.\d{4}\b"),
-    "birth": re.compile(r"\bнар\.|нарадж|рожд|\bborn\b|date of birth", re.IGNORECASE),
-    "address": re.compile(
-        r"\b\d{6},|\b(вул|ул|пр-т|просп|кв|адрас|адрес|address)\b\.?", re.IGNORECASE
-    ),
-}
-_STRONG = {"phone", "email", "id", "passport"}
-
-
-def _signals(paragraph: str) -> set[str]:
-    found = set()
-    for kind, pattern in _SIGNALS.items():
-        for match in pattern.finditer(paragraph):
-            if kind == "phone" and len(_DIGITS.findall(match.group())) < 9:
-                continue
-            found.add(kind)
-            break
-    return found
-
-
-def personal_block(paragraphs: list[str]) -> int:
-    """How many first paragraphs are the author's personal data; 0 when there are none.
-    It takes two lines with signs of it, at least one sign that never turns up in a story
-    by chance (a phone, an e-mail, an ID or passport number) and another kind of sign."""
-    last, lines, kinds = -1, 0, set()
-    for index, paragraph in enumerate(paragraphs[:WINDOW]):
-        if len(paragraph) > LINE_CHARS:
-            break
-        found = _signals(paragraph)
-        if found:
-            last, lines, kinds = index, lines + 1, kinds | found
-    if lines >= 2 and kinds & _STRONG and len(kinds) >= 2:
-        return last + 1
-    return 0
 
 
 def split_off_personal(chapters: list[DetectedChapter]) -> list[DetectedChapter]:

@@ -17,6 +17,7 @@ import FoldHead from '../components/FoldHead'
 import Gallery from '../components/Gallery'
 import { ImproveDialog } from '../components/ImproveDialog'
 import { RunDialog } from '../components/RunDialog'
+import Loading from '../components/Loading'
 import ProjectHeader from '../components/ProjectHeader'
 import ProjectNav from '../components/ProjectNav'
 import AiNotice, { useTextModelReady } from '../components/AiNotice'
@@ -136,7 +137,7 @@ export default function Entities({ kind }: { kind: EntityKind }) {
     // Refetch when the list changes too: a run may have added facts to the open card.
   }, [activeId, list, fail])
 
-  if (!project) return <main className="page muted">{error || t('app.loading')}</main>
+  if (!project) return error ? <main className="page error">{error}</main> : <Loading />
 
   const tile = (item: EntityBrief): Tile => ({
     id: item.id,

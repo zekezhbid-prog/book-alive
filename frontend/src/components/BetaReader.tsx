@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { api, type BetaReview, type Project } from '../api'
 import { askDelete } from '../dialogs'
 import { errorText, useI18n, type MessageKey } from '../i18n'
 import CheckWindow, { CheckProgress, PastList, useWhen } from './CheckWindow'
 import { AiMark, TrashIcon } from './icons'
+import EstimateNotice, { useEstimate } from './EstimateNotice'
 import SelectAll from './SelectAll'
 import IconButton from './IconButton'
 
@@ -60,6 +60,8 @@ interface Props {
   busy: boolean
   /** Tells the checklist that a review is being written, so other checks wait. */
   onBusy: (busy: boolean) => void
+  /** Opens a chapter in the book; the panel closes with its window (LOR-92). */
+  onOpenPlace: (chapterId: string) => void
 }
 
 interface Job {
@@ -71,7 +73,7 @@ interface Job {
 
 /** A living review of chapters, as from a reader the author knows. The button opens a
  * window: the choice, the progress and the reviews stay in it; reviews are kept. */
-export default function BetaReader({ project, chapterId, busy, onBusy }: Props) {
+export default function BetaReader({ project, chapterId, busy, onBusy, onOpenPlace }: Props) {
   const { t } = useI18n()
   const [reviews, setReviews] = useState<BetaReview[]>([])
   const [open, setOpen] = useState(false)
@@ -145,9 +147,7 @@ export default function BetaReader({ project, chapterId, busy, onBusy }: Props) 
             <>
               {error && <p className="error">{error}</p>}
               {shown && shown.length > 0 ? (
-                <>
-                  <ReviewList project={project} reviews={shown} full onRemove={remove} onLeave={() => setOpen(false)} />
-                </>
+                <ReviewList project={project} reviews={shown} full onRemove={remove} onOpenPlace={onOpenPlace} />
               ) : (
                 <>
                   <BetaSetup project={project} initial={chapterId} onStart={run} />
@@ -171,14 +171,13 @@ interface ListProps {
   full?: boolean
   onOpen?: (review: BetaReview) => void
   onRemove: (review: BetaReview) => void
-  /** The chapter was opened in the book: the window steps aside. */
-  onLeave?: () => void
+  /** Without `onOpen`: the line opens its chapter in the book. */
+  onOpenPlace?: (chapterId: string) => void
 }
 
-function ReviewList({ project, reviews, full, onOpen, onRemove, onLeave }: ListProps) {
+function ReviewList({ project, reviews, full, onOpen, onRemove, onOpenPlace }: ListProps) {
   const { t } = useI18n()
   const whenText = useWhen()
-  const navigate = useNavigate()
   const chapterTitle = (id: string) => project.chapters.find((c) => c.id === id)?.title || t('book.untitled')
   // One review of several chapters: the whole book, or how many chapters it read.
   const title = (review: BetaReview) =>
@@ -198,9 +197,7 @@ function ReviewList({ project, reviews, full, onOpen, onRemove, onLeave }: ListP
                 title={onOpen ? undefined : t('review.open')}
                 onClick={() => {
                   if (onOpen) return onOpen(review)
-                  if (!review.chapter_id) return
-                  onLeave?.()
-                  navigate(`/projects/${project.id}/chapters/${review.chapter_id}`)
+                  if (review.chapter_id) onOpenPlace?.(review.chapter_id)
                 }}
               >
                 <span className="small">{title(review)}</span>
@@ -241,12 +238,14 @@ interface SetupProps {
 }
 
 /** What the reader is asked, who reads and how frankly, and which chapters. */
-function BetaSetup({ project, initial, onStart }: SetupProps) {
+export function BetaSetup({ project, initial, onStart }: SetupProps) {
   const { t } = useI18n()
   const [choice, setChoice] = useState(() => savedChoice(project.id))
   const [selected, setSelected] = useState(() => new Set(initial ? [initial] : []))
   // A private chapter is never sent to a model, an empty one has nothing to read.
   const ids = project.chapters.filter((c) => selected.has(c.id) && !c.private && c.chars > 0).map((c) => c.id)
+  const costKey = [ids.join(), choice.asks.join(), choice.reader, choice.tone].join('|')
+  const cost = useEstimate(ids.length && choice.asks.length ? costKey : '', () => api.betaEstimate(project.id, ids, choice))
   const update = (next: Choice) => {
     setChoice(next)
     saveChoice(project.id, next)
@@ -314,11 +313,12 @@ function BetaSetup({ project, initial, onStart }: SetupProps) {
         ))}
       </div>
       {ids.length > 1 && <p className="muted small">{t('beta.many', { n: ids.length })}</p>}
+      <EstimateNotice cost={cost} chosen={ids.length > 0} />
       <div className="row">
         <span className="spacer" />
         <button
           className="btn primary"
-          disabled={ids.length === 0 || choice.asks.length === 0}
+          disabled={ids.length === 0 || choice.asks.length === 0 || !cost.ready}
           onClick={() => onStart(ids, choice)}
         >
           {t('beta.start')}

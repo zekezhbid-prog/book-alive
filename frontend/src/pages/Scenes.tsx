@@ -22,6 +22,7 @@ import { SceneDialog } from '../components/SceneDialog'
 import SceneEdit from '../components/SceneEdit'
 import { SplitDialog } from '../components/SplitDialog'
 import { useCardUp } from '../spots'
+import Loading from '../components/Loading'
 import ProjectHeader from '../components/ProjectHeader'
 import ProjectNav from '../components/ProjectNav'
 import DescriptionEditor from '../components/DescriptionEditor'
@@ -70,7 +71,7 @@ export default function Scenes() {
     api.scene(activeId).then(setScene, fail)
   }, [activeId, fail])
 
-  if (!project) return <main className="page muted">{error || t('app.loading')}</main>
+  if (!project) return error ? <main className="page error">{error}</main> : <Loading />
   const writing = view === 'writer'
 
   // A scene is marked in the reading view of a chapter, by selecting its text.

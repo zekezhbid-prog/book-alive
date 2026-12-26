@@ -1,5 +1,14 @@
+import textwrap
+
+import pytest
+from sqlalchemy.orm import Session
+
+from app.analysis import runner
+from app.api import analysis as analysis_api
+from app.db import get_engine
 from app.importing.chapters import DetectedChapter
 from app.importing.private import PRIVATE_TITLE, personal_block, split_off_personal
+from app.models import AnalysisRun, Project
 
 # Made-up data shaped like a manuscript's title page.
 TITLE_PAGE = [
@@ -93,3 +102,86 @@ def test_import_closes_the_title_page_to_ai_and_the_switch_works(client):
     assert client.post(f"/api/chapters/{first}/scenes/split").status_code in (403, 409, 422)
     opened = client.patch(f"/api/chapters/{first}", json={"private": False}).json()
     assert opened["private"] is False
+
+
+# ---------- LOR-25: contacts in a file whose lines were cut at a fixed width ----------
+
+PHONE = "Телефон для связи с автором рукописи: +375 29 123-45-67"
+EMAIL = "почта для писем и замечаний редактора: author@example.com"
+PROSE = [
+    (
+        "Настоятель поднялся на башню ещё до рассвета, потому что ветер переменился и волны "
+        "стали бить в скалу с другой стороны. Он зажёг лампу, протёр стёкла и долго смотрел "
+        "на воду, пока вдали не показался парус. Рождество давно прошло, и "
+        "ждать в такую погоду было некого."
+    ),
+    (
+        "Лодка шла тяжело, низко сидела в воде, и человек на корме почти не правил. Когда её "
+        "подняло на гребень, стало видно, что вёсел нет совсем, а парус разорван до половины "
+        "и держится только на верхней верёвке."
+    ),
+]
+WRAPPED = "\n\n".join(textwrap.fill(text, 70) for text in PROSE)
+
+
+def upload(client, text: str) -> dict:
+    return client.post(
+        "/api/projects",
+        data={"mode": "writer"},
+        files={"file": ("Рукопись.txt", text.encode("utf-8"), "text/plain")},
+    ).json()
+
+
+def sent_by_a_search(project_id: str, monkeypatch) -> str:
+    """Everything a search for characters over the whole book sends to the model."""
+    sent: list[str] = []
+
+    class Recorder:
+        def invoke_json(self, _operation, messages, schema):
+            sent.extend(m.content for m in messages)
+            return schema.model_validate({"entities": []})
+
+    monkeypatch.setattr(runner, "RESTART_PAUSE", 0)
+    with Session(get_engine(), expire_on_commit=False) as session:
+        chapters = analysis_api._chapters(session.get(Project, project_id), [])
+        run = AnalysisRun(
+            project_id=project_id, kind="character", chapter_ids=[c.id for c in chapters]
+        )
+        session.add(run)
+        session.commit()
+        runner.execute(session, run, Recorder())
+        assert run.status == "done"
+    return "\n".join(sent)
+
+
+@pytest.mark.parametrize("contacts", [f"{PHONE}\n{EMAIL}", "+375 29 123-45-67\na@example.com"])
+@pytest.mark.parametrize("gap", ["\n\n", "\n"])
+def test_contacts_of_a_wrapped_file_are_closed_and_never_sent(client, monkeypatch, contacts, gap):
+    project = upload(client, f"{contacts}{gap}{WRAPPED}")
+    closed, story = project["chapters"]
+    assert (closed["private"], story["private"]) == (True, False)
+    text = client.get(f"/api/chapters/{story['id']}").json()["text"]
+    assert text == "\n\n".join(PROSE)  # nothing of the story is closed with the contacts
+
+    sent = sent_by_a_search(project["id"], monkeypatch)
+    assert "Настоятель поднялся" in sent
+    assert "123-45-67" not in sent and "@example.com" not in sent
+
+
+def test_an_address_going_on_to_the_next_line_is_closed_whole(client):
+    address = "Адрес для писем: 220000, Минская область, город Минск, улица Лесная,\nдом пять"
+    closed, story = upload(client, f"{EMAIL}\n{address}\n\n{WRAPPED}")["chapters"]
+    assert closed["private"] is True
+    text = client.get(f"/api/chapters/{story['id']}").json()["text"]
+    assert text == "\n\n".join(PROSE)
+
+
+def test_short_contacts_before_the_first_chapter_are_not_the_title(client):
+    chapters = "\n\n".join(f"Глава {n}\n\n{WRAPPED}" for n in (1, 2))
+    project = upload(client, f"+375 29 123-45-67\na@example.com\n\n{chapters}")
+    assert project["title"] == "Рукопись"
+    assert [(c["title"], c["private"]) for c in project["chapters"]] == [
+        (PRIVATE_TITLE, True),
+        ("Глава 1", False),
+        ("Глава 2", False),
+    ]

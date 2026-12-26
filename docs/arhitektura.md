@@ -11,17 +11,17 @@
 
 | Модуль | Где | Что делает | Вход (контракт) | Данные, которыми владеет |
 |---|---|---|---|---|
-| Веб | `api/`, `main.py`, `image_output.py`, `lookups.py`, `slowlog.py` | разбор запроса, ответ, коды ошибок, поиск проекта и главы с 404; журнал медленных запросов с состоянием пула | REST `/api` | Project, Illustration, ReviewRun |
+| Веб | `api/`, `main.py`, `frontend.py`, `image_output.py`, `lookups.py`, `slowlog.py` | разбор запроса, ответ, коды ошибок, поиск проекта и главы с 404; журнал медленных запросов с состоянием пула | REST `/api` | Project, Illustration, ReviewRun |
 | Голос | `voice.py`, `api/voice.py` | речь → текст локальной моделью Whisper | `transcribe` | файлы модели в `data/whisper` |
 | Вход в аккаунт | `auth.py`, `mail.py` | регистрация, сброс пароля, доступ | проверка на каждом запросе | User, PasswordReset |
-| Импорт | `importing/` | файл → главы, без ИИ | `chapters`, `extract`, `private` | - |
+| Импорт | `importing/` | файл → главы, без ИИ | `chapters`, `extract`, `private`; внутри `headings` (правила заголовков), `unwrap` (склейка обрезанных строк), `personal` (поиск личных данных, до склейки) | - |
 | Версии книги | `services/versions.py` | коммиты и откат всей книги | функции модуля | ChapterRevision, BookVersion, VersionChapter |
 | Анализ | `analysis/` | поиск персонажей и мест, запуск и остановка поиска, что прочитано и устарело; пустая карточка, перенос карточки файлом и в другой раздел | `runner` (`launch`, `latest`, `cancel`), `entities`, `card`, `card_rules`, `card_file`, `status` | Entity, EntityFact, ChapterExtraction, AnalysisRun |
 | Сцены | `scenes/` | сцены и их порядок, эпизоды, видеопромпты, первый кадр, архив | `service` (`draw_frame`, `scenes_in_order`), `splitting`, `export`, `archive` | Scene, Episode, SceneSplit |
 | Проверки | `review/` | проверки текста, бета-читатель, статистика, типографика | `service`, `beta`, `continuity`, `stats`, `typography` | BetaReview |
 | Чат | `rag/` | локальные эмбеддинги, индекс, поиск, агент LangGraph, ответы с цитатами | `index`, `chat`, `jobs` | Chunk, ChatThread, ChatMessage |
 | Картинки | `images/`, `illustrations.py` | стиль, ракурсы, промпты, генерация, проверка стиля, разбор референсов, выбор ракурса и опорных картинок для рисунка, рисование и перерисовка картинки карточки | `generate`, `prompts`, `styles`, `store`, `angles`, `drawing` (`plan`, `draw`, `redraw`) | Image и файлы картинок |
-| Модели ИИ | `llm/` | создание моделей, вызовы, расход, модель на задачу, параллельные пакеты | `registry`, `calls.TextModel`, `calls.record_usage`, `prefs`, `parallel`, `usage.report` (страница расхода, маршрут `api/usage.py`) | UsageEvent |
+| Модели ИИ | `llm/` | создание моделей, вызовы, расход, модель на задачу, параллельные пакеты | `registry`, `calls.TextModel`, `calls.Estimate`, `calls.record_usage`, `prefs`, `parallel`, `usage.report` (страница расхода, маршрут `api/usage.py`), `usage.picture_estimate` | UsageEvent |
 | Основа | `models.py`, `db.py`, `config.py`, `crypto.py` | таблицы, сессии, настройки, ключи | - | Connection, AppSetting (пишут `api/connections`, `llm/provision`) |
 | Имена | `names.py` | сравнение имён (`norm`), поиск имени в тексте с любым окончанием (`mentions`), основа слова имени без окончания (`word_stem`); нужен анализу, сценам, рисункам и чату, сам ни от кого не зависит | `norm`, `stem`, `mentions`, `word_stem` | - |
 | Фронт | `frontend/src/` | интерфейс | `api.ts` - единственный клиент сервера, `i18n.tsx` - все строки | - |

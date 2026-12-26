@@ -12,6 +12,7 @@ import {
   type ImageSize,
   type Project,
 } from '../api'
+import Loading from '../components/Loading'
 import ProjectHeader from '../components/ProjectHeader'
 import { Composer } from '../components/Composer'
 import { ProposalList } from '../components/SceneProposals'
@@ -57,7 +58,7 @@ export default function Illustrations() {
     api.illustrations(projectId).then(setItems, fail)
   }, [projectId, t, illustrationId])
 
-  if (!project) return <main className="page muted">{error || t('app.loading')}</main>
+  if (!project) return error ? <main className="page error">{error}</main> : <Loading />
 
   const add = () => {
     setBegun('')

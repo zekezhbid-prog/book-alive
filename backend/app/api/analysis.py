@@ -3,7 +3,7 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm import Session, object_session, selectinload
 
 from app.analysis import card as card_rebuild
 from app.analysis import card_rules, runner, status
@@ -13,7 +13,7 @@ from app.image_output import file_url
 from app.images import angles
 from app.images.styles import style_key
 from app.llm.calls import ModelNotConfigured, TextModel
-from app.lookups import project_or_404
+from app.lookups import outline_or_404, project_or_404
 from app.models import (
     FACT_PERMANENT,
     FACT_PROFILE,
@@ -25,6 +25,7 @@ from app.models import (
     AnalysisRun,
     Chapter,
     Entity,
+    EntityFact,
     Image,
     Project,
 )
@@ -354,10 +355,16 @@ def _cover(images: list[Image], current_style: str) -> str:
 
 @router.get("/projects/{project_id}/entities")
 def list_entities(project_id: str, kind: str, session: SessionDep) -> list[EntityBrief]:
-    project = project_or_404(session, project_id)
+    project = outline_or_404(session, project_id)
     hashes = {c.id: c.content_hash for c in project.chapters}
+    # The facts and pictures of all cards at once, not card by card (LOR-37).
+    facts = selectinload(Entity.facts).load_only(
+        EntityFact.chapter_id, EntityFact.chapter_hash, EntityFact.category
+    )
     rows = session.scalars(
-        select(Entity).where(Entity.project_id == project_id, Entity.kind == _kind(kind))
+        select(Entity)
+        .where(Entity.project_id == project_id, Entity.kind == _kind(kind))
+        .options(facts, selectinload(Entity.images))
     ).all()
     chapters = {c.id: c for c in project.chapters}
     current_style = style_key(project)
@@ -397,7 +404,7 @@ class ChapterStatus(BaseModel):
 
 @router.get("/projects/{project_id}/analysis/chapters")
 def chapter_status(project_id: str, kind: str, session: SessionDep) -> ChapterStatus:
-    project = project_or_404(session, project_id)
+    project = outline_or_404(session, project_id)
     return ChapterStatus(**status.reading(session, project, _kind(kind))._asdict())
 
 
@@ -410,7 +417,7 @@ class StaleOut(BaseModel):
 
 @router.get("/projects/{project_id}/stale")
 def stale(project_id: str, kind: str, session: SessionDep) -> StaleOut:
-    project = project_or_404(session, project_id)
+    project = outline_or_404(session, project_id)
     return StaleOut(**status.stale(session, project, _kind(kind))._asdict())
 
 
@@ -419,7 +426,7 @@ def get_entity(entity_id: str, session: SessionDep) -> EntityOut:
     entity = session.get(Entity, entity_id)
     if entity is None:
         raise HTTPException(404, "entity_not_found")
-    chapters = {c.id: c for c in project_or_404(session, entity.project_id).chapters}
+    chapters = {c.id: c for c in outline_or_404(session, entity.project_id).chapters}
 
     def stale(fact) -> bool:
         chapter = chapters.get(fact.chapter_id)

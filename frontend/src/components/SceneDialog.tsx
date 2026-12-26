@@ -10,6 +10,7 @@ import { useShowPrompt } from '../showPrompt'
 import IconButton from './IconButton'
 import { MissingLinks } from './MissingLinks'
 import DrawNotice from './DrawNotice'
+import { EstimateFailed, useEstimate } from './EstimateNotice'
 import { useDrawing } from './useDrawing'
 
 type Busy = '' | 'prompt' | 'frame' | 'enrich' | 'apply' | 'upload'
@@ -207,6 +208,15 @@ export function SceneDialog({ projectId, scene, aiReady, hasStyle, onChange, onA
     void build(words)
   }
 
+  // What the next video prompt costs, before it is asked for (LOR-39).
+  const refs = scene.references.map((r) => r.image_id).join()
+  const cost = useEstimate(aiReady ? `${scene.id}|${scene.summary}|${scene.prompt}|${refs}` : '', () =>
+    api.scenePromptEstimate(scene.id),
+  )
+  const { estimate } = cost
+  // Where typed words go, as in `send`: only a build or a change of the video prompt waits for its cost.
+  const asksPrompt = !fixing && (changing || (last?.kind !== 'frame_prompt' && last?.kind !== 'enrich'))
+
   // Every frame of the dialogue, to leaf through; a fixed frame keeps its id, so each line
   // asks for its own copy of the file.
   const frameUrl = (m: Required<SceneLine>, n: number) => (m.image_url ? `${m.image_url}?v=${n}` : '')
@@ -214,8 +224,13 @@ export function SceneDialog({ projectId, scene, aiReady, hasStyle, onChange, onA
   const lastPrompt = lines.map((m) => m.kind).lastIndexOf('prompt')
   const off = busy !== '' || !aiReady
 
-  const reply = (label: string, onClick: () => void, dim = false, draws = false) => (
-    <button key={label} className={`quick-reply${dim ? ' dim' : ''}`} disabled={off || (draws && !canDraw)} onClick={onClick}>
+  const reply = (label: string, onClick: () => void, dim = false, draws = false, builds = false) => (
+    <button
+      key={label}
+      className={`quick-reply${dim ? ' dim' : ''}`}
+      disabled={off || (draws && !canDraw) || (builds && !cost.ready)}
+      onClick={onClick}
+    >
       {label}
     </button>
   )
@@ -250,7 +265,7 @@ export function SceneDialog({ projectId, scene, aiReady, hasStyle, onChange, onA
     }
     // "Add to the description" sits by the scene's text (items 34, 43); "Build again" is the
     // arrows by the last prompt (item 39).
-    if (!scene.prompt) return [reply(t('scene.chat.build'), () => void build(''))]
+    if (!scene.prompt) return [reply(t('scene.chat.build'), () => void build(''), false, false, true)]
     // With the prompt shown the frame's prompt comes first, nothing is drawn yet.
     return [reply(t('scene.chat.frame'), () => void frame(), false, !showPrompt)]
   }
@@ -282,7 +297,7 @@ export function SceneDialog({ projectId, scene, aiReady, hasStyle, onChange, onA
             n === lastPrompt && (
               <IconButton
                 label={t('scene.chat.rebuild')} small
-                disabled={off}
+                disabled={off || !cost.ready}
                 onClick={() => void build('')}
               >
                 <RefreshIcon />
@@ -349,8 +364,22 @@ export function SceneDialog({ projectId, scene, aiReady, hasStyle, onChange, onA
         )}
         {!busy && <div className="quick-replies">{replies()}</div>}
       </DialogLog>
-      {/* Once the first frame can be asked for: the video prompt itself needs no picture. */}
-      {scene.prompt && <DrawNotice drawing={drawing} />}
+      {cost.error ? (
+        <EstimateFailed cost={cost} />
+      ) : (
+        aiReady && (
+          <p className="faint small">
+            {cost.counting || !estimate
+              ? `${t('run.estimate')}: ${t('run.estimate.loading')}`
+              : t('scene.chat.cost', {
+                  input: estimate.input_tokens.toLocaleString(),
+                  output: estimate.output_tokens.toLocaleString(),
+                })}
+          </p>
+        )
+      )}
+      {/* Once a frame can be drawn: the video prompt itself needs no picture. */}
+      {(scene.prompt || last?.kind === 'frame' || last?.kind === 'frame_prompt') && <DrawNotice drawing={drawing} />}
       {error && <p className="error small">{error}</p>}
       <input
         ref={clip}
@@ -377,7 +406,7 @@ export function SceneDialog({ projectId, scene, aiReady, hasStyle, onChange, onA
                   : 'scene.chat.placeholder',
         )}
         disabled={off}
-        sendDisabled={!text.trim() || (!!fixing && !canDraw)}
+        sendDisabled={!text.trim() || (!!fixing && !canDraw) || (asksPrompt && !cost.ready)}
         maxLength={2000}
         fieldRef={field}
         onError={setError}

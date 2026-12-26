@@ -220,8 +220,7 @@ def test_connection(connection_id: str, body: TestRequest, session: SessionDep) 
 @router.get("/settings")
 def get_settings(request: Request, session: SessionDep) -> SettingsBody:
     """The caller's own choice of models, with the shared default where they chose nothing."""
-    user_id = request.state.user_id
-    return SettingsBody(**{key: prefs.value(session, user_id, key) or "" for key in SETTING_KEYS})
+    return SettingsBody(**prefs.values(session, request.state.user_id))
 
 
 @router.put("/settings")

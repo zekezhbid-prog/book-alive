@@ -6,7 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import Row, func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -14,7 +14,7 @@ from app.db import SessionDep
 from app.importing.chapters import detect_chapters
 from app.importing.extract import UnsupportedBook, extract
 from app.importing.private import split_off_personal
-from app.lookups import chapter_or_404, project_or_404
+from app.lookups import chapter_or_404, outline_or_404, project_or_404
 from app.models import (
     MODE_READER,
     MODE_WRITER,
@@ -158,19 +158,19 @@ def _ordered(project: Project) -> list[Chapter]:
     return sorted(project.chapters, key=lambda c: c.position)
 
 
-def _brief(chapter: Chapter) -> ChapterBrief:
+def _brief(chapter: Chapter | Row, chars: int) -> ChapterBrief:
     return ChapterBrief(
         id=chapter.id,
         position=chapter.position,
         title=chapter.title,
-        chars=len(chapter.text),
+        chars=chars,
         content_hash=chapter.content_hash,
         private=chapter.private,
     )
 
 
 def _full(chapter: Chapter) -> ChapterFull:
-    return ChapterFull(**_brief(chapter).model_dump(), text=chapter.text)
+    return ChapterFull(**_brief(chapter, len(chapter.text)).model_dump(), text=chapter.text)
 
 
 def _version_out(version: BookVersion) -> VersionOut:
@@ -184,6 +184,20 @@ def _version_out(version: BookVersion) -> VersionOut:
 
 
 def _project_out(session: Session, project: Project) -> ProjectOut:
+    # Counted in the database: the texts themselves are not needed here (LOR-37). The list and
+    # the lengths come in one query: a chapter deleted meanwhile cannot be in only one of them.
+    chapters = session.execute(
+        select(
+            Chapter.id,
+            Chapter.position,
+            Chapter.title,
+            Chapter.content_hash,
+            Chapter.private,
+            func.length(Chapter.text).label("chars"),
+        )
+        .where(Chapter.project_id == project.id)
+        .order_by(Chapter.position)
+    ).all()
     out = ProjectOut(
         id=project.id,
         title=project.title,
@@ -195,7 +209,7 @@ def _project_out(session: Session, project: Project) -> ProjectOut:
         style_text=project.style_text,
         style_sample_ids=list(project.style_sample_ids or []),
         created_at=project.created_at,
-        chapters=[_brief(c) for c in _ordered(project)],
+        chapters=[_brief(c, c.chars) for c in chapters],
     )
     if project.mode == MODE_WRITER:
         current = versions.current_version(session, project)
@@ -264,12 +278,14 @@ def create_project(
         if not book.paragraphs:
             raise HTTPException(422, "empty_book")
         project.split_method, detected = detect_chapters(book.paragraphs)
+        # First of all: a short line of contacts must not be taken for the book's title.
+        detected = split_off_personal(detected)
         opening = detected[0]
-        if not opening.title and len(detected) > 1 and len(opening.text) <= 100:
+        untitled = not opening.title and not opening.private
+        if untitled and len(detected) > 1 and len(opening.text) <= 100:
             # One short line before the first chapter is the book's title, not a chapter.
             book.title = book.title or opening.text.replace("\n\n", " ")
             detected = detected[1:]
-        detected = split_off_personal(detected)
         project.source_filename = filename
         project.author = book.author[:TITLE_MAX]
         project.title = project.title or book.title[:TITLE_MAX] or PurePath(filename).stem
@@ -300,7 +316,7 @@ def create_project(
 
 @router.get("/projects/{project_id}")
 def get_project(project_id: str, session: SessionDep) -> ProjectOut:
-    return _project_out(session, project_or_404(session, project_id))
+    return _project_out(session, outline_or_404(session, project_id))
 
 
 @router.patch("/projects/{project_id}")

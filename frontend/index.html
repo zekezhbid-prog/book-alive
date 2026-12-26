@@ -6,9 +6,11 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Lorebook</title>
+    <style>html { background: #0a0a0a; }</style>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- The waiting screen until the scripts arrive; the same as components/Loading.tsx. -->
+    <div id="root"><main class="loading"><img src="/logo-small.webp" alt="Lorebook" width="261" height="91" /><div class="live-progress indeterminate"><div class="live-progress-fill"></div></div></main></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

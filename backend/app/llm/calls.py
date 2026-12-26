@@ -232,3 +232,19 @@ def estimate_tokens(text: str) -> int:
     Latin near 4. Good enough for a before-you-spend estimate."""
     cyrillic = sum(1 for ch in text if "Ѐ" <= ch <= "ӿ")
     return round(cyrillic / 2.5 + (len(text) - cyrillic) / 4)
+
+
+class Estimate(BaseModel):
+    """What an AI feature would spend, counted before it starts."""
+
+    chapters: int = 0
+    cached: int = 0  # already read with the same text: free
+    requests: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+    def add(self, input_tokens: int, output_tokens: int) -> None:
+        """One more request to the model."""
+        self.requests += 1
+        self.input_tokens += input_tokens
+        self.output_tokens += output_tokens

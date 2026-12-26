@@ -12,15 +12,8 @@ from dataclasses import dataclass
 from statistics import median
 
 from app.importing.extract import Paragraph
+from app.importing.headings import FAMILIES, heading_family
 
-_KEYWORD = re.compile(
-    r"^(глава|раздзел|частка|часть|книга|том|пролог|эпилог|эпілог|интерлюдия|предисловие|"
-    r"послесловие|chapter|part|book|prologue|epilogue|interlude|foreword|afterword)\b.{0,70}$",
-    re.IGNORECASE,
-)
-_ROMAN = re.compile(r"^(?=[IVXLCDM])M{0,4}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})\.?$")
-_NUMBER = re.compile(r"^\d{1,3}\.?$")
-_NUMBERED_TITLE = re.compile(r"^\d{1,3}\.\s+[A-ZА-ЯЁІЎ][^.!?]{1,60}$")
 _ENDS_SENTENCE = re.compile(r"[.!?…:;,»\"”]$")
 _ENDS_PROSE = re.compile(r"[.!?…»\"”]$")
 
@@ -54,29 +47,13 @@ def _styled(paragraphs: list[Paragraph]) -> list[int]:
 
 
 def _patterned(paragraphs: list[Paragraph]) -> list[int]:
-    families: dict[str, list[int]] = {"keyword": [], "roman": [], "numbered": [], "number": []}
+    families: dict[str, list[int]] = {name: [] for name in FAMILIES}
     for i, p in enumerate(paragraphs):
-        t = p.text
-        if len(t) > 80:
-            continue
-        if _KEYWORD.match(t) and not _is_sentence(t):
-            families["keyword"].append(i)
-        elif _ROMAN.match(t):
-            families["roman"].append(i)
-        elif _NUMBERED_TITLE.match(t):
-            families["numbered"].append(i)
-        elif _NUMBER.match(t):
-            families["number"].append(i)
+        if family := heading_family(p.text):
+            families[family].append(i)
     # Ties go to the earlier, more explicit family.
     best = max(families.values(), key=len)
     return best if len(best) >= 2 else []
-
-
-def _is_sentence(text: str) -> bool:
-    """ "Книга лежала на столе." starts with a heading word but is prose."""
-    return text.endswith((",", ";")) or (
-        len(text.split()) > 3 and text.endswith((".", "!", "?", "…"))
-    )
 
 
 def _titled(paragraphs: list[Paragraph]) -> list[int]:

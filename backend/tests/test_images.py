@@ -15,7 +15,16 @@ from app.images.prompts import (
 )
 from app.images.reference_sort import PictureVerdict, SortVerdict, decide
 from app.images.style_check import StyleVerdict
-from app.models import AppSetting, Chapter, Connection, Entity, EntityFact, Project, text_hash
+from app.models import (
+    AppSetting,
+    Chapter,
+    Connection,
+    Entity,
+    EntityFact,
+    Project,
+    UsageEvent,
+    text_hash,
+)
 
 # The smallest valid PNG: one transparent pixel.
 PNG = base64.b64decode(
@@ -975,3 +984,27 @@ def test_samples_of_ones_own_style_go_with_every_drawing(client, session, projec
     image_model(session, project, handler).generate("a castle")
     content = seen["body"]["messages"][0]["content"]
     assert [part["type"] for part in content] == ["text", "image_url"]
+
+
+def test_the_cost_of_a_picture_comes_from_the_last_ones_drawn(client):
+    """LOR-39: the average of the model's pictures in this book; none drawn - not known."""
+    with Session(get_engine()) as session:
+        project = Project(title="Расход", mode="reader")
+        session.add(project)
+        session.flush()
+        for model, operation, tokens_in, tokens_out in (
+            ("painter", "image", 100, 1000),
+            ("painter", "image", 300, 2000),
+            ("painter", "image", 0, 0),  # the provider did not tell
+            ("other", "image", 9000, 9000),
+            ("painter", "chat", 9000, 9000),
+        ):
+            event = UsageEvent(project_id=project.id, operation=operation, model=model)
+            event.connection_name, event.input_tokens = "c", tokens_in
+            event.output_tokens = tokens_out
+            session.add(event)
+        session.commit()
+        url = f"/api/projects/{project.id}/images/estimate"
+    known = client.get(url, params={"model": "painter"}).json()
+    assert known == {"pictures": 2, "input_tokens": 200, "output_tokens": 1500}
+    assert client.get(url, params={"model": "new"}).json()["pictures"] == 0

@@ -3,6 +3,7 @@
 The shared default is what the administrator set (and what the Hubris key creates at
 startup); a person's own choice is stored per account under `u:<user id>:<name>`."""
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import AppSetting, Project
@@ -38,6 +39,18 @@ def value(session: Session, user_id: str | None, name: str) -> str | None:
             return own.value
     shared = session.get(AppSetting, name)
     return shared.value if shared is not None else None
+
+
+def values(session: Session, user_id: str | None) -> dict[str, str]:
+    """Every setting for this account at once, "" where nothing is chosen. One query:
+    each screen asks for them (LOR-37)."""
+    keys = [*NAMES, *(personal_key(user_id, name) for name in NAMES if user_id)]
+    rows = session.execute(select(AppSetting.key, AppSetting.value).where(AppSetting.key.in_(keys)))
+    stored = {key: chosen for key, chosen in rows}
+    return {
+        name: stored.get(personal_key(user_id or "", name), stored.get(name, "")) or ""
+        for name in NAMES
+    }
 
 
 def for_project(session: Session, project_id: str | None, name: str) -> str | None:

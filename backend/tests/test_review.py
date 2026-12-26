@@ -518,3 +518,75 @@ def test_check_results_are_kept_and_can_be_reopened(client, book):
     assert client.delete(f"{base}/{run['id']}").status_code == 204
     assert client.get(f"{base}/{run['id']}").status_code == 404
     assert len(client.get(base).json()) == 1
+
+
+# ---- LOR-39: what a check would cost, before it starts ----
+
+
+def test_check_estimate_counts_the_calls_the_check_makes(session, book):
+    book.chapters[0].set_text("\n\n".join(["Лана шла по дороге и молчала. " * 60] * 9))
+    book.chapters[1].private = True
+    session.commit()
+    items = _items("spelling", "typography_ru")
+    ids = [c.id for c in book.chapters]
+    cost = service.estimate(session, book, "grammar", ids, items)
+    model = FakeModel({"remarks": []})
+    service.check_text(model, book.chapters[0], "grammar", items)
+    assert cost.requests == len(model.operations) > 1
+    assert (cost.chapters, cost.cached) == (1, 0)  # the closed chapter is not counted
+    assert cost.input_tokens > len(book.chapters[0].text) / 4 and cost.output_tokens > 0
+    # Items counted here ask nothing of a model.
+    assert service.estimate(session, book, "grammar", ids, _items("typography_ru")).requests == 0
+
+
+def test_contradictions_estimate_skips_chapters_already_read(session, book):
+    items = _items("timeline")
+    before = service.estimate(session, book, "contradictions", [], items)
+    assert (before.requests, before.cached) == (3, 0)  # two chapters and the comparison
+    note = {"paragraph": 0, "quote": "Лана шла по дороге.", "type": "time", "note": "утро"}
+    continuity.read_notes(session, FakeModel({"notes": [note]}), book, book.chapters[0])
+    after = service.estimate(session, book, "contradictions", [], items)
+    assert (after.requests, after.cached) == (2, 1)
+
+
+def test_age_estimate_counts_the_facts_of_the_cards(session, book):
+    items = _items("age")
+    # Both chapters are read and gave no notes: only the cards have something to compare.
+    for chapter in book.chapters:
+        continuity.read_notes(session, FakeModel({"notes": []}), book, chapter)
+    empty = service.estimate(session, book, "contradictions", [], items)
+    assert (empty.requests, empty.cached) == (0, 2)
+
+    hero = Entity(project_id=book.id, kind="character", name="Ира")
+    hero.facts.append(
+        EntityFact(
+            chapter_id=book.chapters[0].id,
+            chapter_hash=book.chapters[0].content_hash,
+            category="permanent",
+            text="Ире 14 лет",
+        )
+    )
+    session.add(hero)
+    session.commit()
+    cost = service.estimate(session, book, "contradictions", [], items)
+    model = FakeModel({"contradictions": []})
+    service.check_contradictions(session, model, book, items)
+    assert model.operations == ["review_continuity"]
+    assert cost.requests == 1 and cost.input_tokens > 0
+    # No other item looks at the ages on the cards.
+    timeline = service.estimate(session, book, "contradictions", [], _items("timeline"))
+    assert timeline.requests == 0
+
+
+def test_estimates_need_no_model(client, book):
+    base = f"/api/projects/{book.id}"
+    ids = [c.id for c in book.chapters]
+    check = client.post(f"{base}/review/estimate", json={"kind": "editorial", "chapter_ids": ids})
+    assert check.status_code == 200 and check.json()["requests"] == 2
+    one = client.post(f"{base}/beta/estimate", json={"chapter_ids": ids[:1]}).json()
+    both = client.post(f"{base}/beta/estimate", json={"chapter_ids": ids}).json()
+    assert one["requests"] == 1
+    assert both["requests"] == 3  # notes on each chapter, then the review
+    assert both["input_tokens"] > one["input_tokens"] > 0
+    nothing = client.post(f"{base}/beta/estimate", json={"chapter_ids": []}).json()
+    assert nothing["requests"] == 0

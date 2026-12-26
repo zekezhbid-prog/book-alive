@@ -1,4 +1,5 @@
 import io
+import textwrap
 import zipfile
 
 import pytest
@@ -98,6 +99,134 @@ def test_plain_text_one_paragraph_per_line():
     assert [p.text for p in book.paragraphs] == [
         "Первый абзац.", "Второй абзац.", "Третий абзац.", "Четвёртый."
     ]  # fmt: skip
+
+
+# ---------- LOR-25: lines cut at a fixed width ----------
+
+LONG = [
+    (
+        "Настоятель поднялся на башню ещё до рассвета, потому что ветер переменился и волны "
+        "стали бить в скалу с другой стороны. Он зажёг лампу, протёр стёкла и долго смотрел "
+        "на воду, пока вдали не показался парус."
+    ),
+    (
+        "Лодка шла тяжело, низко сидела в воде, и человек на корме почти не правил. Когда её "
+        "подняло на гребень, стало видно, что вёсел нет совсем, а парус разорван до половины "
+        "и держится только на верхней верёвке."
+    ),
+    (
+        "К полудню всё стихло. На берегу сидели двое, грелись у костра и молчали, потому что "
+        "говорить было не о чем, а спать никто не хотел."
+    ),
+]
+
+
+def wrapped(*texts: str, width: int = 70, gap: str = "\n\n", indent: str = "") -> bytes:
+    return gap.join(textwrap.fill(t, width, initial_indent=indent) for t in texts).encode()
+
+
+def texts_of(data: bytes) -> list[str]:
+    return [p.text for p in extract(data, "book.txt").paragraphs]
+
+
+@pytest.mark.parametrize("width", [55, 70, 100])
+def test_wrapped_lines_become_paragraphs(width):
+    assert texts_of(wrapped(*LONG, *LONG, width=width)) == LONG * 2
+
+
+def test_wrapped_paragraphs_told_by_the_red_line():
+    assert texts_of(wrapped(*LONG, gap="\n", indent="    ")) == LONG
+
+
+def test_wrapped_paragraphs_with_no_sign_but_a_short_last_line():
+    assert texts_of(wrapped(*LONG, gap="\n")) == LONG
+
+
+def test_verse_dialogue_and_headings_in_a_wrapped_book_stay_apart():
+    verse = ["Спит маяк, и спит волна,", "Ходит по небу луна,", "Лодка в гавани одна."]
+    speech = ["— Ты кто?", "— Никто.", "— Тогда садись."]
+    first, second, third = (wrapped(t).decode() for t in LONG)
+    book = ["Глава 1", first, "\n".join(verse), second, "Глава 2", "\n".join(speech), third]
+    expected = ["Глава 1", LONG[0], *verse, LONG[1], "Глава 2", *speech, LONG[2]]
+    assert texts_of("\n\n".join(book).encode()) == expected
+    # The same without blank lines: only the lengths of the lines are left to go by.
+    assert texts_of("\n".join(book).encode()) == expected
+
+
+# A line of prose as long as the width, with no full stop at its end.
+UNFINISHED = "Он долго стоял у самой воды и слушал, как волны бьют в старый причал"
+
+
+def test_a_heading_after_an_unfinished_line_stays_a_heading():
+    texts = LONG[:2] * 2
+    story = wrapped(*texts, gap="\n").decode()
+    data = f"Глава 1\n{story}\n{UNFINISHED}\nГлава 2\n{story}".encode()
+    assert texts_of(data) == ["Глава 1", *texts, UNFINISHED, "Глава 2", *texts]
+    _, chapters = detect_chapters(extract(data, "book.txt").paragraphs)
+    assert [c.title for c in chapters] == ["Глава 1", "Глава 2"]
+
+
+def test_a_reply_after_an_unfinished_reply_stays_apart():
+    replies = ["— Я сидел у самой воды и слушал, как волны бьют в старый причал", "— Хорошо."]
+    data = "\n".join(replies) + "\n\n" + wrapped(*LONG).decode()
+    assert texts_of(data.encode()) == [*replies, *LONG]
+    # A dash inside a sentence may begin a line too.
+    dash = ["Старый каменный маяк на самом краю этой длинной и пустынной косы", "— это всё."]
+    data = "\n".join(dash) + "\n\n" + wrapped(*LONG).decode()
+    assert texts_of(data.encode()) == [" ".join(dash), *LONG]
+
+
+def test_a_stanza_with_lines_as_long_as_the_book_is_wide_stays_verse():
+    stanza = [
+        "Спит над чёрною водою старый каменный маяк, и волна ему не снится,",
+        "Ходит медленно по небу одинокая луна, освещая берег наш и птицу",
+    ]
+    for lines in (stanza, stanza * 2):
+        data = wrapped(LONG[0]).decode() + "\n\n" + "\n".join(lines) + "\n\n"
+        assert texts_of(data.encode() + wrapped(*LONG[1:])) == [LONG[0], *lines, *LONG[1:]]
+
+
+def test_a_short_wrapped_file_is_joined_too():
+    data = wrapped(*LONG[:2])
+    assert [len(b.split("\n")) for b in data.decode().split("\n\n")] == [4, 4]
+    assert texts_of(data) == LONG[:2]
+    assert texts_of(wrapped(LONG[0])) == LONG[:1]
+    # Short verse and short dialogue say nothing of the kind.
+    verse = ["Спит маяк, и спит волна,", "Ходит по небу луна,", "Лодка в гавани одна,", "Тишина."]
+    assert texts_of("\n".join(verse).encode()) == verse
+    long_verse = [f"{line} и берег спит, и спит над берегом луна" for line in verse]
+    assert texts_of("\n".join(long_verse).encode()) == long_verse
+
+
+def test_a_prose_line_starting_with_a_heading_word_is_still_joined():
+    lines = [
+        "Он долго искал её по всем полкам и нашёл лишь под утро: та самая",
+        "книга лежала на столе",
+    ]
+    data = "\n".join(lines) + "\n\n" + wrapped(*LONG, width=66).decode()
+    assert texts_of(data.encode())[0] == " ".join(lines)
+
+
+def test_words_split_between_lines_are_joined():
+    lines = [
+        "Старый смотритель медленно поднимался по лест-",
+        "нице и считал ступени, а за стеной сырой ве-",
+    ]
+    joined = " ".join(
+        texts_of("\n".join([*lines, "тер гудел внизу и бил в камни, и все молчали,"] * 5).encode())
+    )
+    assert "лестнице" in joined and "ветер гудел" in joined
+    # A lone hyphen at the end of a line belongs to the word.
+    lone = "Он обернулся и увидел, что на камнях у самой воды сидел и ждал кто-\nто.\n\n"
+    assert texts_of(lone.encode() + wrapped(*LONG * 4))[0].endswith("ждал кто-то.")
+
+
+def test_verse_and_one_line_paragraphs_are_not_joined():
+    verse = ["Спит маяк, и спит волна,", "Ходит по небу луна,", "Лодка в гавани одна,", "Тишина."]
+    assert texts_of("\n".join(verse * 5).encode()) == verse * 5
+    speech = [f"— Это уже {n}-й раз за день." + " Хватит!" * (n % 5) for n in range(20)]
+    assert texts_of("\n".join(speech).encode()) == speech
+    assert texts_of("\n".join(LONG * 5).encode()) == LONG * 5
 
 
 def test_cp1251_text_is_decoded():

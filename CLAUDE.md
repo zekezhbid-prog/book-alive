@@ -23,12 +23,14 @@ Frontend (from `frontend/`):
 - `npm run dev` - Vite on :5173, proxies `/api` to :8000
 - `npm run build` - type-check and build into `dist/`
 - `npm run lint`
+- `npm test` - what components render, without a browser (`tests/*.test.mjs`)
 
 ## Layout
 
 ```
 backend/app/
-  main.py            FastAPI app, serves the built frontend
+  main.py            FastAPI app
+  frontend.py        serves the built frontend, compressed and cached
   config.py          settings from environment / .env
   db.py              engine, session, embedded PostgreSQL when DATABASE_URL is empty
   models.py          SQLAlchemy models

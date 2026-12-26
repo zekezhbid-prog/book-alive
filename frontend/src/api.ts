@@ -250,6 +250,13 @@ export interface Estimate {
   output_tokens: number
 }
 
+/** What one picture usually takes, by the last ones of the model; `pictures` 0: not known. */
+export interface PictureEstimate {
+  pictures: number
+  input_tokens: number
+  output_tokens: number
+}
+
 export interface Run {
   id: string
   kind: EntityKind
@@ -872,6 +879,11 @@ export const api = {
   deleteReviewRun: (projectId: string, id: string) =>
     request<void>('DELETE', `/projects/${projectId}/review/runs/${id}`),
   reviewStats: (projectId: string) => request<BookNumbers>('GET', `/projects/${projectId}/review/stats`),
+  /** What a check or a review would cost: counted by the server, no model is asked. */
+  reviewEstimate: (projectId: string, kind: ReviewKind, chapterIds: string[], checks: string[]) =>
+    request<Estimate>('POST', `/projects/${projectId}/review/estimate`, { kind, chapter_ids: chapterIds, checks }),
+  betaEstimate: (projectId: string, chapterIds: string[], choice: { asks: string[]; reader: string; tone: string }) =>
+    request<Estimate>('POST', `/projects/${projectId}/beta/estimate`, { chapter_ids: chapterIds, ...choice }),
   betaReviews: (projectId: string) => request<BetaReview[]>('GET', `/projects/${projectId}/beta`),
   betaReview: (projectId: string, chapterId: string, choice: { asks: string[]; reader: string; tone: string }) =>
     request<BetaReview>('POST', `/projects/${projectId}/beta`, { chapter_id: chapterId, ...choice }),
@@ -1092,6 +1104,9 @@ export const api = {
     }),
   buildScenePrompt: (id: string, note: string) =>
     request<Scene>('POST', `/scenes/${id}/prompt`, { note }),
+  scenePromptEstimate: (id: string) => request<Estimate>('GET', `/scenes/${id}/prompt/estimate`),
+  drawEstimate: (projectId: string, model: string) =>
+    request<PictureEstimate>('GET', `/projects/${projectId}/images/estimate?model=${encodeURIComponent(model)}`),
   refineFramePrompt: (id: string, prompt: string, change: string) =>
     request<{ text: string }>('POST', `/scenes/${id}/frame-prompt/refine`, { prompt, change }),
   refineScenePrompt: (id: string, change: string) =>

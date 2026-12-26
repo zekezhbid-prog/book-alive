@@ -3,11 +3,11 @@ from deleted chapters. No model; used by the search panel through `api/analysis.
 
 from typing import NamedTuple
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.analysis import prompts
-from app.models import ChapterExtraction, Entity, Project
+from app.models import ChapterExtraction, Entity, EntityFact, Project
 
 
 class Reading(NamedTuple):
@@ -48,12 +48,14 @@ def stale(session: Session, project: Project, kind: str) -> Stale:
     hashes = {c.id: c.content_hash for c in project.chapters}
     changed: set[str] = set()
     orphaned = 0
-    for entity in session.scalars(
-        select(Entity).where(Entity.project_id == project.id, Entity.kind == kind)
+    for chapter_id, chapter_hash, facts in session.execute(
+        select(EntityFact.chapter_id, EntityFact.chapter_hash, func.count())
+        .join(Entity)
+        .where(Entity.project_id == project.id, Entity.kind == kind)
+        .group_by(EntityFact.chapter_id, EntityFact.chapter_hash)
     ):
-        for fact in entity.facts:
-            if fact.chapter_id not in hashes:
-                orphaned += 1
-            elif hashes[fact.chapter_id] != fact.chapter_hash:
-                changed.add(fact.chapter_id)
+        if chapter_id not in hashes:
+            orphaned += facts
+        elif hashes[chapter_id] != chapter_hash:
+            changed.add(chapter_id)
     return Stale(sorted(changed, key=positions.__getitem__), orphaned)

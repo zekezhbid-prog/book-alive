@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.analysis.card import name_matcher
-from app.llm.calls import TextModel
+from app.llm.calls import Estimate, TextModel, estimate_tokens
 from app.models import BetaReview, Chapter, Entity, Project, text_hash
 
 # What the reader is asked about, in the order the review answers.
@@ -194,6 +194,31 @@ def review_book(
     session.add(review)
     session.commit()
     return review
+
+
+# Rough sizes for the estimate: who is who and the chapter's place in the book, the notes on
+# a chapter (`NOTES_WORDS`), the review itself.
+CONTEXT_TOKENS = 500
+NOTES_TOKENS = 600
+REVIEW_TOKENS = 1200
+
+
+def estimate(chapters: list[Chapter], reader: str, tone: str, asks: list[str]) -> Estimate:
+    """What a review of the chapters would ask of the model, without asking it (LOR-39)."""
+    asks = [a for a in ASKS if a in asks] or DEFAULT_ASKS
+    reader = reader if reader in READERS else "casual"
+    tone = tone if tone in TONES else "soft"
+    result = Estimate(chapters=len(chapters))
+    texts = [CONTEXT_TOKENS + estimate_tokens(c.text[:CHAPTER_CHARS]) for c in chapters]
+    if len(chapters) == 1:
+        result.add(estimate_tokens(_system(reader, tone, asks)) + texts[0], REVIEW_TOKENS)
+    elif chapters:
+        system = estimate_tokens(_notes_system(reader))
+        for tokens in texts:
+            result.add(system + tokens, NOTES_TOKENS)
+        book = estimate_tokens(_book_system(reader, tone, asks, len(chapters)))
+        result.add(book + NOTES_TOKENS * len(chapters), REVIEW_TOKENS)
+    return result
 
 
 def _plain(text: str) -> str:

@@ -7,13 +7,13 @@ from dataclasses import dataclass
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer, selectinload
 
 from app.config import settings
 from app.images import angles, store
 from app.images.generate import ImageModel
 from app.images.styles import style_key, style_prompt
-from app.llm.calls import TextModel
+from app.llm.calls import Estimate, TextModel, estimate_tokens
 from app.models import (
     FACT_PERMANENT,
     FACT_STATE,
@@ -678,6 +678,33 @@ def _mention_all(prompt: str, refs: list[Reference]) -> str:
     return f"{prompt.rstrip()} Reference pictures: {listed}."
 
 
+def _video_request(
+    session: Session,
+    project: Project,
+    scene: Scene,
+    chapter: Chapter,
+    note: str,
+    pool: list[Reference],
+) -> tuple[str, str]:
+    system = VIDEO_SYSTEM.format(style=style_prompt(project) or "(no style chosen: omit this part)")
+    return system, scene_context(session, project, scene, chapter, note, pool)
+
+
+VIDEO_ANSWER_TOKENS = 600  # a video prompt with its list of references
+
+
+def video_prompt_estimate(
+    session: Session, project: Project, scene: Scene, chapter: Chapter
+) -> Estimate:
+    """What one video prompt of the scene would cost, without asking the model (LOR-39)."""
+    pool = candidates(session, project, scene, chapter)
+    system, context = _video_request(session, project, scene, chapter, "", pool)
+    result = Estimate()
+    # A change sends the prompt there is as well.
+    result.add(estimate_tokens(system + context + (scene.prompt or "")), VIDEO_ANSWER_TOKENS)
+    return result
+
+
 def video_prompt(
     session: Session, model: TextModel, project: Project, scene: Scene, note: str
 ) -> tuple[str, list[str]]:
@@ -685,8 +712,7 @@ def video_prompt(
     order they go into the archive."""
     chapter = session.get(Chapter, scene.chapter_id)
     pool = candidates(session, project, scene, chapter)
-    system = VIDEO_SYSTEM.format(style=style_prompt(project) or "(no style chosen: omit this part)")
-    context = scene_context(session, project, scene, chapter, note, pool)
+    system, context = _video_request(session, project, scene, chapter, note, pool)
     answer = model.invoke_json(
         "video_prompt", [SystemMessage(system), HumanMessage(context)], VideoAnswer
     )
@@ -976,9 +1002,17 @@ def scenes_in_order(session: Session, project_id: str) -> list[tuple[Scene, Chap
     in reading order: chapter by chapter; in a chapter, episodes by where they start; in one
     episode, by its order."""
     chapters = {
-        c.id: c for c in session.scalars(select(Chapter).where(Chapter.project_id == project_id))
+        c.id: c
+        for c in session.scalars(
+            select(Chapter).where(Chapter.project_id == project_id).options(defer(Chapter.text))
+        )
     }
-    scenes = session.scalars(select(Scene).where(Scene.project_id == project_id)).all()
+    # Episodes come with their scenes at once, not one by one (LOR-37).
+    scenes = session.scalars(
+        select(Scene)
+        .where(Scene.project_id == project_id)
+        .options(selectinload(Scene.episode).selectinload(Episode.scenes))
+    ).all()
     # Oldest first, so the latest frame of each scene wins.
     covers = {
         frame.scene_id: frame.id

@@ -14,6 +14,9 @@ from urllib.parse import unquote
 
 from lxml import etree, html
 
+from app.importing.personal import personal_lines
+from app.importing.unwrap import group_lines, join_groups, wrap_width
+
 
 class UnsupportedBook(ValueError):
     pass
@@ -97,12 +100,32 @@ def _clean(text: str) -> str:
 
 def _plain_paragraphs(text: str) -> list[Paragraph]:
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    blocks = [b for b in re.split(r"\n\s*\n", text) if b.strip()]
-    lines = [ln for ln in text.split("\n") if ln.strip()]
-    # Files with one paragraph per line and no blank lines between them.
-    if len(lines) > 3 * len(blocks):
-        blocks = lines
-    return [Paragraph(_clean(b.replace("\n", " "))) for b in blocks]
+    parts = [b for b in re.split(r"\n(?:[^\S\n]*\n)+", text) if b.strip()]
+    blocks = [[ln for ln in b.split("\n") if ln.strip()] for b in parts]
+    width = wrap_width(blocks)
+    groups = group_lines(blocks, width) if width else [[ln] for b in blocks for ln in b]
+    # Before any joining: the author's contacts stay lines of their own, so they get closed.
+    personal, taken = personal_lines([[_clean(ln) for ln in g] for g in groups])
+    if width:
+        rest = join_groups(_without_first(groups, taken))
+    else:
+        blocks = _without_first(blocks, taken)
+        rest = [" ".join(b) for b in blocks]
+        lines = [ln for b in blocks for ln in b]
+        # Files with one paragraph per line and no blank lines between them.
+        if len(lines) > 3 * len(blocks):
+            rest = lines
+    return [Paragraph(_clean(p)) for p in [*personal, *rest]]
+
+
+def _without_first(groups: list[list[str]], count: int) -> list[list[str]]:
+    """The groups without their first `count` lines."""
+    rest = []
+    for group in groups:
+        if len(group) > count:
+            rest.append(group[count:])
+        count = max(0, count - len(group))
+    return rest
 
 
 # ---------- DOCX ----------

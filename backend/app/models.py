@@ -115,7 +115,8 @@ class ChapterRevision(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     content_hash: Mapped[str] = mapped_column(String(64))
-    text: Mapped[str] = mapped_column(Text)
+    # Read only when a version is restored.
+    text: Mapped[str] = mapped_column(Text, deferred=True)
 
 
 class BookVersion(Base):
@@ -147,7 +148,8 @@ class VersionChapter(Base):
     revision_id: Mapped[str] = mapped_column(ForeignKey("chapter_revisions.id"))
 
     version: Mapped[BookVersion] = relationship(back_populates="entries")
-    revision: Mapped[ChapterRevision] = relationship()
+    # In the same query: comparing with a version asks for every chapter's hash (LOR-37).
+    revision: Mapped[ChapterRevision] = relationship(lazy="joined")
 
 
 class Connection(Base):

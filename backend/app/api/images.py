@@ -31,6 +31,7 @@ from app.images.reference_sort import SortResult, ask_model, decide
 from app.images.style_check import StyleVerdict, check_style
 from app.images.styles import CUSTOM, PRESETS, style_key, style_prompt
 from app.llm.calls import ModelNotConfigured, TextModel
+from app.llm.usage import PictureEstimate, picture_estimate
 from app.lookups import project_or_404
 from app.models import (
     KIND_CHARACTER,
@@ -184,6 +185,12 @@ def list_images(project_id: str, session: SessionDep, entity_id: str = "") -> li
     else:
         query = query.where(Image.entity_id.is_(None), Image.scene_id.is_(None))
     return [image_out(image, project) for image in session.scalars(query)]
+
+
+@router.get("/projects/{project_id}/images/estimate")
+def drawing_estimate(project_id: str, model: str, session: SessionDep) -> PictureEstimate:
+    """What a picture of this model usually takes in this project; nothing is drawn."""
+    return picture_estimate(session, project_or_404(session, project_id).id, model)
 
 
 @router.post("/projects/{project_id}/images")

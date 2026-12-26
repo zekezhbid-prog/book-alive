@@ -8,6 +8,7 @@ twice; then the notes of the whole book are compared. Each note carries a quote 
 against the chapter, so every place shown exists in the text."""
 
 import re
+from math import ceil
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.analysis.card import name_matcher
 from app.analysis.entities import AGE_WORDS, chunks, locate_quote
-from app.llm.calls import TextModel
+from app.llm.calls import Estimate, TextModel, estimate_tokens
 from app.models import KIND_CHARACTER, Chapter, ChapterExtraction, Entity, EntityFact, Project
 from app.review import prompts
 from app.review.checks import LANG_BE, LANG_EN, Check
@@ -157,6 +158,41 @@ def stored_notes(session: Session, project: Project) -> dict[str, list[Note]]:
     return result
 
 
+NOTES_SHARE = 8  # the notes of a chapter run to about an eighth of its text
+
+
+def add_notes_estimate(
+    session: Session, project: Project, items: list[Check], result: Estimate, answer_tokens: int
+) -> None:
+    """Adds to `result` the reading of chapters that have no fresh notes and the comparison, put
+    together as `check_notes` does it. Chapters not read yet: their notes are guessed."""
+    items = [c for c in items if c.reads_text]
+    notes = stored_notes(session, project)
+    system = estimate_tokens(prompts.NOTES)
+    guessed = 0
+    for chapter in project.chapters:
+        if chapter.private or not chapter.text.strip():
+            continue
+        if chapter.id in notes:
+            result.cached += 1
+            continue
+        for part in chunks(chapter.text, NOTES_CHUNK):
+            tokens = estimate_tokens(part)
+            answer = max(300, tokens // NOTES_SHARE)
+            result.add(system + tokens, answer)
+            guessed += answer
+    batches = _batches(_comparison_lines(session, project, items, notes))
+    sizes = [estimate_tokens(_listing(batch)) for batch in batches]
+    if guessed:
+        total = sum(sizes) + guessed
+        per_call = NOTES_CHARS / 2.5  # as `estimate_tokens` counts Cyrillic
+        calls = max(len(sizes), ceil(total / per_call))
+        sizes = [round(total / calls)] * calls
+    compare = estimate_tokens(_comparison_system(items))
+    for size in sizes:
+        result.add(compare + size, answer_tokens)
+
+
 # ---------------------------------------------------------------- comparing the notes
 
 
@@ -174,17 +210,14 @@ def _named(entities: list[Entity], who: str) -> Entity | None:
     return None
 
 
-def check_notes(
-    session: Session, model: TextModel, project: Project, items: list[Check]
-) -> list[Remark]:
-    """The text items (timeline, age, knowledge, revived) on the notes already taken."""
-    items = [c for c in items if c.reads_text]
-    if not items:
-        return []
+def _comparison_lines(
+    session: Session, project: Project, items: list[Check], notes: dict[str, list[Note]]
+) -> list[tuple[str, Place]]:
+    """What the text items compare, in the order of the book: the notes of the chapters and the
+    facts of the cards. Both the check and its estimate take it from here."""
     chapters = [c for c in project.chapters]
     titles = {c.id: c.title for c in chapters}
     order = {c.id: c.position for c in chapters}
-    notes = stored_notes(session, project)
     wanted = set().union(*(TYPES[c.id] for c in items))
     characters = list(
         session.scalars(
@@ -241,14 +274,16 @@ def check_notes(
                 key=lambda f: order[f.chapter_id],
             )
             lines.extend(fact_line(entity, f, "later") for f in later[:MAX_LATER_FACTS])
-    if not lines:
-        return []
     lines.sort(key=lambda item: item[0])  # stable: notes of one chapter keep their order
+    return [(line, place) for _, line, place in lines]
 
+
+def _batches(lines: list[tuple[str, Place]]) -> list[list[tuple[str, Place]]]:
+    """The lines of each comparison call."""
     batches: list[list[tuple[str, Place]]] = []
     batch: list[tuple[str, Place]] = []
     size = 0
-    for _, line, place in lines:
+    for line, place in lines:
         if batch and size + len(line) > NOTES_CHARS:
             batches.append(batch)
             batch, size = [], 0
@@ -256,13 +291,32 @@ def check_notes(
         size += len(line) + 8
     if batch:
         batches.append(batch)
+    return batches
 
-    system = prompts.continuity([c.instruction for c in items], [c.id for c in items])
+
+def _listing(batch: list[tuple[str, Place]]) -> str:
+    """The numbered lines as the model sees them."""
+    return "\n".join(f"[{n}] {line}" for n, (line, _) in enumerate(batch, 1))
+
+
+def _comparison_system(items: list[Check]) -> str:
+    return prompts.continuity([c.instruction for c in items], [c.id for c in items])
+
+
+def check_notes(
+    session: Session, model: TextModel, project: Project, items: list[Check]
+) -> list[Remark]:
+    """The text items (timeline, age, knowledge, revived) on the notes already taken."""
+    items = [c for c in items if c.reads_text]
+    if not items:
+        return []
+    ids = {c.id for c in items}
+    notes = stored_notes(session, project)
+    system = _comparison_system(items)
     remarks: list[Remark] = []
-    for batch in batches:
-        listing = "\n".join(f"[{n}] {line}" for n, (line, _) in enumerate(batch, 1))
+    for batch in _batches(_comparison_lines(session, project, items, notes)):
         answer = model.invoke_json(
-            "review_continuity", [SystemMessage(system), HumanMessage(listing)], _Answer
+            "review_continuity", [SystemMessage(system), HumanMessage(_listing(batch))], _Answer
         )
         for raw in answer.contradictions:
             check = raw.check if raw.check in ids else items[0].id
@@ -303,23 +357,26 @@ def _first_use(chapters: list[Chapter], name: str) -> Place | None:
     return None
 
 
-def check_names(session: Session, model: TextModel, project: Project, item: Check) -> list[Remark]:
-    """Names of one card (or of two cards) spelled differently for no reason."""
+def name_listings(session: Session, project: Project) -> list[str]:
+    """The names of the cards as text, up to 300 cards for each call."""
     entities = session.scalars(select(Entity).where(Entity.project_id == project.id)).all()
     cards = [
         f"- {e.name}" + (f" (also: {', '.join(e.aliases)})" if e.aliases else "")
         for e in sorted(entities, key=lambda e: e.name)
         if e.name[:1].isupper()
     ]
-    if len(cards) < 1:
-        return []
+    return ["\n".join(cards[start : start + 300]) for start in range(0, len(cards), 300)]
+
+
+def check_names(session: Session, model: TextModel, project: Project, item: Check) -> list[Remark]:
+    """Names of one card (or of two cards) spelled differently for no reason."""
     remarks: list[Remark] = []
-    for start in range(0, len(cards), 300):
+    for listing in name_listings(session, project):
         answer = model.invoke_json(
             "review_names",
             [
                 SystemMessage(prompts.name_variants(item.instruction)),
-                HumanMessage("\n".join(cards[start : start + 300])),
+                HumanMessage(listing),
             ],
             _Variants,
         )

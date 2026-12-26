@@ -2,12 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, type SearchHit } from '../api'
 import { errorText, useI18n } from '../i18n'
-import { markMatches } from '../markMatches'
+import { markMatches, plain } from '../markMatches'
 import { SearchIcon } from './icons'
-
-/** A hit without the underscores that mark italics in plain-text books (`_word_`); one inside
- * a word stays. */
-const plain = (text: string) => text.replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
 
 /** Search through the book's text, in the top bar: the hits drop down under the field and
  * a click opens the chapter at the found paragraph. */

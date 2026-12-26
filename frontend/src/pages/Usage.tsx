@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { api, peek, type Period, type Project, type Usage as UsageData } from '../api'
 import PageClose from '../components/PageClose'
+import Loading from '../components/Loading'
 import ProjectHeader from '../components/ProjectHeader'
 import { errorText, useI18n, type MessageKey } from '../i18n'
 
@@ -42,7 +43,7 @@ export default function Usage() {
       .finally(() => setLoadingMore(false))
   }
 
-  if (!project) return <main className="page muted">{error || t('app.loading')}</main>
+  if (!project) return error ? <main className="page error">{error}</main> : <Loading />
   const number = (n: number) => n.toLocaleString(locale)
   const rubles = (n: number | null) =>
     n == null ? '—' : n > 0 && n < 0.01 ? '<0,01' : n.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })

@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.analysis.entities import locate_quote
-from app.llm.calls import TextModel
+from app.llm.calls import Estimate, TextModel, estimate_tokens
 from app.models import KIND_CHARACTER, Chapter, Entity, EntityFact, Project
 from app.review import checks, continuity, prompts, typography
 from app.review.checks import LANG_RU, Check
@@ -109,6 +109,23 @@ def _code_remarks(
     return remarks
 
 
+def _text_system(kind: str, asked: list[Check]) -> str:
+    build = prompts.grammar if kind == KIND_GRAMMAR else prompts.editorial
+    return build(
+        [c.instruction for c in asked], [*dict.fromkeys(c.category for c in asked), "other"]
+    )
+
+
+def _text_pieces(paragraphs: list[str]) -> list[tuple[list[int], str]]:
+    """What each call for a chapter sends: the paragraph numbers and their numbered text."""
+    pieces = []
+    for piece in windows(paragraphs):
+        body = "\n\n".join(f"[{i}] {paragraphs[i]}" for i in piece if paragraphs[i].strip())
+        if body:
+            pieces.append((piece, body))
+    return pieces
+
+
 def check_text(
     model: TextModel | None,
     chapter: Chapter,
@@ -126,14 +143,8 @@ def check_text(
     asked = [c for c in items if c.engine == checks.AI]
     if not asked or model is None:
         return remarks[:MAX_REMARKS]
-    build = prompts.grammar if kind == KIND_GRAMMAR else prompts.editorial
-    system = build(
-        [c.instruction for c in asked], [*dict.fromkeys(c.category for c in asked), "other"]
-    )
-    for piece in windows(paragraphs):
-        body = "\n\n".join(f"[{i}] {paragraphs[i]}" for i in piece if paragraphs[i].strip())
-        if not body:
-            continue
+    system = _text_system(kind, asked)
+    for piece, body in _text_pieces(paragraphs):
         answer = model.invoke_json(
             f"review_{kind}", [SystemMessage(system), HumanMessage(body)], _TextAnswer
         )
@@ -188,8 +199,40 @@ def _card_contradictions(
     """Contradictions between what different chapters say about the same card. Works on the
     stored facts, whose quotes were verified when they were found. `looks` covers the
     characters, `places` the locations and objects."""
-    items = [c for c in items if c.id in ("looks", "places")]
-    ids = {c.id for c in items}
+    items = _card_items(items)
+    titles = {c.id: c.title for c in project.chapters}
+    system = prompts.contradictions([c.instruction for c in items])
+    remarks: list[Remark] = []
+    for text, bag in _fact_batches(session, project, items):
+        answer = model.invoke_json(
+            f"review_{KIND_CONTRADICTIONS}",
+            [SystemMessage(system), HumanMessage(text)],
+            _ContradictionAnswer,
+        )
+        for raw in answer.contradictions:
+            facts = [bag[n] for n in dict.fromkeys(raw.facts) if n in bag]
+            if len(facts) < 2:
+                continue
+            remarks.append(
+                Remark(
+                    category="contradiction",
+                    problem=raw.problem,
+                    suggestion=raw.suggestion,
+                    places=[_place(titles, f) for f in facts],
+                )
+            )
+    return remarks
+
+
+def _card_items(items: list[Check]) -> list[Check]:
+    return [c for c in items if c.id in ("looks", "places")]
+
+
+def _fact_batches(
+    session: Session, project: Project, items: list[Check]
+) -> list[tuple[str, dict[int, EntityFact]]]:
+    """The facts of the cards the items compare, as numbered text for each call."""
+    ids = {c.id for c in _card_items(items)}
     if not ids:
         return []
     titles = {c.id: c.title for c in project.chapters}
@@ -225,28 +268,49 @@ def _card_contradictions(
         bag = {**bag, **local}
     if text:
         batches.append((text, bag))
+    return batches
 
-    system = prompts.contradictions([c.instruction for c in items])
-    remarks: list[Remark] = []
-    for text, bag in batches:
-        answer = model.invoke_json(
-            f"review_{KIND_CONTRADICTIONS}",
-            [SystemMessage(system), HumanMessage(text)],
-            _ContradictionAnswer,
-        )
-        for raw in answer.contradictions:
-            facts = [bag[n] for n in dict.fromkeys(raw.facts) if n in bag]
-            if len(facts) < 2:
-                continue
-            remarks.append(
-                Remark(
-                    category="contradiction",
-                    problem=raw.problem,
-                    suggestion=raw.suggestion,
-                    places=[_place(titles, f) for f in facts],
-                )
-            )
-    return remarks
+
+# Guesses, on the high side: remarks of about a sixth of the text, a short comparison.
+REMARKS_SHARE = 6
+MIN_ANSWER_TOKENS = 200
+COMPARISON_TOKENS = 600
+
+
+def estimate(
+    session: Session, project: Project, kind: str, chapter_ids: list[str], items: list[Check]
+) -> Estimate:
+    """What a check would ask of the model, counted from the texts without asking it
+    (LOR-39). A closed chapter is never sent, so it is not counted."""
+    asked = [c for c in items if c.engine == checks.AI]
+    if kind == KIND_CONTRADICTIONS:
+        return _contradictions_estimate(session, project, asked)
+    wanted = set(chapter_ids)
+    chapters = [c for c in project.chapters if c.id in wanted and not c.private]
+    result = Estimate(chapters=len(chapters))
+    if not asked:
+        return result
+    system = estimate_tokens(_text_system(kind, asked))
+    for chapter in chapters:
+        for _, body in _text_pieces(chapter.text.split("\n\n")):
+            tokens = estimate_tokens(body)
+            result.add(system + tokens, max(MIN_ANSWER_TOKENS, tokens // REMARKS_SHARE))
+    return result
+
+
+def _contradictions_estimate(session: Session, project: Project, asked: list[Check]) -> Estimate:
+    chapters = [c for c in project.chapters if not c.private]
+    result = Estimate(chapters=len(chapters))
+    if any(c.id == "name_variants" for c in asked):
+        for listing in continuity.name_listings(session, project):
+            system = prompts.name_variants(checks.BY_ID["name_variants"].instruction)
+            result.add(estimate_tokens(system + listing), COMPARISON_TOKENS)
+    system = estimate_tokens(prompts.contradictions([c.instruction for c in _card_items(asked)]))
+    for text, _ in _fact_batches(session, project, asked):
+        result.add(system + estimate_tokens(text), COMPARISON_TOKENS)
+    if any(c.reads_text for c in asked):
+        continuity.add_notes_estimate(session, project, asked, result, COMPARISON_TOKENS)
+    return result
 
 
 def _place(titles: dict[str, str], fact: EntityFact) -> Place:

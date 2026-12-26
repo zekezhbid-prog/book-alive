@@ -16,6 +16,7 @@ import { savesSettled } from '../saveQueue'
 import BetaReader from './BetaReader'
 import ChapterStats from './ChapterStats'
 import CheckWindow, { CheckProgress, PastList, useWhen } from './CheckWindow'
+import EstimateNotice, { useEstimate } from './EstimateNotice'
 import SelectAll from './SelectAll'
 import { AiMark, TrashIcon } from './icons'
 import IconButton from './IconButton'
@@ -38,6 +39,9 @@ const NOTES: Record<ReviewKind, MessageKey> = {
 }
 
 const storageKey = (projectId: string, kind: ReviewKind) => `review:${projectId}:${kind}`
+
+/** The chapters a check may read: the server refuses one closed for AI, and the whole check stops. */
+const openChapters = (project: Project) => project.chapters.filter((c) => !c.private)
 
 /** The ticks last used for this section of this book, or the defaults. */
 function savedTicks(projectId: string, kind: ReviewKind, offered: ReviewCheck[]): Set<string> {
@@ -111,7 +115,7 @@ export default function ReviewPanel({ project, chapterId, onClose, onChanged }: 
       if (kind === 'contradictions') {
         // Text items first take notes from every chapter, one request each (unchanged
         // chapters answer at once from what was read before), then the book is compared.
-        const all = offer?.checks.some((c) => c.reads_text && ticks.includes(c.id)) ? project.chapters.map((c) => c.id) : []
+        const all = offer?.checks.some((c) => c.reads_text && ticks.includes(c.id)) ? openChapters(project).map((c) => c.id) : []
         for (const [n, id] of all.entries()) {
           setJob({ kind, text: t('review.reading', { done: n, n: all.length }), done: n, total: all.length + 1 })
           await api.review(project.id, kind, id, ticks)
@@ -156,7 +160,7 @@ export default function ReviewPanel({ project, chapterId, onClose, onChanged }: 
         </button>
       ))}
       <ChapterStats project={project} busy={busy} onOpenPlace={openPlace} />
-      <BetaReader project={project} chapterId={chapterId} busy={job !== null} onBusy={setBetaBusy} />
+      <BetaReader project={project} chapterId={chapterId} busy={job !== null} onBusy={setBetaBusy} onOpenPlace={openPlace} />
       {open && offer && (
         // The cross of a result goes back to this check's window, where a new one starts;
         // the cross of that window closes it (owner's notes 05.12, item 167).
@@ -315,7 +319,7 @@ interface SetupProps {
 
 /** Tick what to look for and pick the chapters; nothing runs before "Check". Below, the
  * kept checks of this kind, to open again. */
-function CheckSetup({ project, kind, offer, initial, onStart, onOpen }: SetupProps) {
+export function CheckSetup({ project, kind, offer, initial, onStart, onOpen }: SetupProps) {
   const { t } = useI18n()
   const wholeBook = kind === 'contradictions'
   const items = offer.checks.filter((c) => c.kind === kind)
@@ -323,9 +327,15 @@ function CheckSetup({ project, kind, offer, initial, onStart, onOpen }: SetupPro
   const [selected, setSelected] = useState(() => new Set(initial ? [initial] : []))
   const [kept, setKept] = useState<ReviewRunBrief[]>([])
   const [error, setError] = useState('')
-  const ids = project.chapters.filter((c) => selected.has(c.id)).map((c) => c.id)
+  const chapters = openChapters(project)
+  const ids = chapters.filter((c) => selected.has(c.id)).map((c) => c.id)
   const chosen = items.filter((c) => ticks.has(c.id))
   const usesModel = chosen.some((c) => c.engine === 'ai')
+  const checkIds = chosen.map((c) => c.id)
+  const picked = wholeBook || ids.length > 0
+  const cost = useEstimate(usesModel && picked ? `${ids.join()}|${checkIds.join()}` : '', () =>
+    api.reviewEstimate(project.id, kind, wholeBook ? [] : ids, checkIds),
+  )
 
   const load = useCallback(() => {
     api.reviewRuns(project.id, kind).then(setKept, (e) => setError(errorText(t, e)))
@@ -397,7 +407,7 @@ function CheckSetup({ project, kind, offer, initial, onStart, onOpen }: SetupPro
         <>
           <p className="notice">{t('review.contradictions.hint')}</p>
           {chosen.some((c) => c.reads_text) && (
-            <p className="muted small">{t('review.reads', { n: project.chapters.length })}</p>
+            <p className="muted small">{t('review.reads', { n: chapters.length })}</p>
           )}
         </>
       ) : (
@@ -405,10 +415,10 @@ function CheckSetup({ project, kind, offer, initial, onStart, onOpen }: SetupPro
           <div className="row">
             <h4>{t('run.title')}</h4>
             <span className="spacer" />
-            <SelectAll ids={project.chapters.map((c) => c.id)} selected={selected} onChange={setSelected} />
+            <SelectAll ids={chapters.map((c) => c.id)} selected={selected} onChange={setSelected} />
           </div>
           <div className="chapter-picker">
-            {project.chapters.map((chapter) => (
+            {chapters.map((chapter) => (
               <label key={chapter.id} className="row">
                 <input type="checkbox" checked={selected.has(chapter.id)} onChange={() => toggle(chapter.id)} />
                 <span className="grow">{chapter.title || t('book.untitled')}</span>
@@ -420,12 +430,13 @@ function CheckSetup({ project, kind, offer, initial, onStart, onOpen }: SetupPro
         </>
       )}
       {!usesModel && chosen.length > 0 && <p className="muted small">{t('review.free')}</p>}
+      {usesModel && <EstimateNotice cost={cost} chosen={picked} />}
       <div className="row">
         <span className="spacer" />
         <button
           className="btn primary"
-          disabled={chosen.length === 0 || (!wholeBook && ids.length === 0)}
-          onClick={() => onStart(ids, chosen.map((c) => c.id))}
+          disabled={chosen.length === 0 || !picked || (usesModel && !cost.ready)}
+          onClick={() => onStart(ids, checkIds)}
         >
           {t('review.start')}
         </button>

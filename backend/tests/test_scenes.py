@@ -1132,3 +1132,16 @@ def test_the_scene_api_gives_the_lengths(client, session, book):
     out = client.get(f"/api/scenes/{scene.id}").json()
     assert out["seconds"] > 0
     assert out["chat"][0]["seconds"] == 6
+
+
+def test_the_cost_of_a_video_prompt_is_told_before_it_is_asked(client, session, book):
+    """LOR-39: counted from what would be sent, with no model connected."""
+    scene = _scene(session, book)
+    session.commit()
+    url = f"/api/scenes/{scene.id}/prompt/estimate"
+    first = client.get(url).json()
+    assert first["requests"] == 1
+    assert first["input_tokens"] > len(MILL) / 4 and first["output_tokens"] > 0
+    scene.prompt = "A woman hands over a silver key. " * 40
+    session.commit()
+    assert client.get(url).json()["input_tokens"] > first["input_tokens"]

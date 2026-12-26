@@ -12,7 +12,7 @@ from app.images import store
 from app.images.generate import SIZES, ImageGenerationFailed, ImageModel, ImageModelNotConfigured
 from app.images.prompts import refine_image_prompt
 from app.images.styles import style_key, style_prompt
-from app.llm.calls import BadModelOutput, ModelNotConfigured, TextModel
+from app.llm.calls import BadModelOutput, Estimate, ModelNotConfigured, TextModel
 from app.lookups import chapter_or_404
 from app.models import Chapter, Entity, Episode, Image, Project, Scene, SceneSplit
 from app.scenes import archive, export, service, splitting
@@ -597,6 +597,15 @@ def build_prompt(scene_id: str, body: PromptRequest, session: SessionDep) -> Sce
         raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
     session.commit()
     return _full(session, scene, chapter, project)
+
+
+@router.get("/scenes/{scene_id}/prompt/estimate")
+def prompt_estimate(scene_id: str, session: SessionDep) -> Estimate:
+    """What the next video prompt of the scene would cost; no model is asked."""
+    scene, chapter, project = _scene(session, scene_id)
+    if chapter is None:
+        raise HTTPException(409, "chapter_not_found")
+    return service.video_prompt_estimate(session, project, scene, chapter)
 
 
 @router.post("/scenes/{scene_id}/prompt/refine")

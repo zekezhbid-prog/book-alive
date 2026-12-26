@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.db import SessionDep
-from app.llm.calls import BadModelOutput, ModelNotConfigured, TextModel
+from app.llm.calls import BadModelOutput, Estimate, ModelNotConfigured, TextModel
 from app.lookups import project_or_404
 from app.models import MODE_WRITER, BetaReview, Chapter, Project, ReviewRun
 from app.review import beta, checks, continuity, service, stats, typography
@@ -125,6 +125,20 @@ def review(project_id: str, body: ReviewRequest, session: SessionDep) -> ReviewO
     return ReviewOut(kind=body.kind, remarks=remarks)
 
 
+class ReviewEstimateRequest(BaseModel):
+    kind: Kind
+    chapter_ids: list[str] = []
+    checks: list[str] | None = None
+
+
+@router.post("/projects/{project_id}/review/estimate")
+def review_estimate(project_id: str, body: ReviewEstimateRequest, session: SessionDep) -> Estimate:
+    """What a check would cost, shown before "Check"; no model is asked or needed."""
+    project = _writer_project(session, project_id)
+    items = checks.chosen(body.kind, _language(project), body.checks)
+    return service.estimate(session, project, body.kind, body.chapter_ids, items)
+
+
 @router.post("/projects/{project_id}/review/fix")
 def fix(project_id: str, body: FixRequest, session: SessionDep) -> FixOut:
     """Apply the typesetting rules to the chosen chapters of a Russian book. Unsaved work is
@@ -230,6 +244,22 @@ def beta_review(project_id: str, body: BetaRequest, session: SessionDep) -> Beta
     except Exception as exc:
         raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
     return _beta_out(review, {chapter.id: chapter})
+
+
+class BetaEstimateRequest(BaseModel):
+    chapter_ids: list[str]
+    reader: str = "casual"
+    tone: str = "soft"
+    asks: list[str] | None = None
+
+
+@router.post("/projects/{project_id}/beta/estimate")
+def beta_estimate(project_id: str, body: BetaEstimateRequest, session: SessionDep) -> Estimate:
+    """What a beta reader's review of these chapters would cost; no model is asked."""
+    project = _writer_project(session, project_id)
+    wanted = set(body.chapter_ids)
+    chapters = [c for c in project.chapters if c.id in wanted and not c.private and c.text.strip()]
+    return beta.estimate(chapters, body.reader, body.tone, body.asks or beta.DEFAULT_ASKS)
 
 
 class NotesRequest(BaseModel):

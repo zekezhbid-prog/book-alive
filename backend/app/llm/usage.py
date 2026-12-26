@@ -13,6 +13,7 @@ from app.llm.provision import HUBRIS_NAME
 from app.models import Connection, UsageEvent
 
 # Steps of a search for characters or locations; the whole search is one action.
+IMAGE_OPERATION = "image"  # written by `images/generate`
 ANALYSIS_STEPS = ("find_", "merge_", "summarize_", "check_", "looks_", "adopt_")
 
 
@@ -77,6 +78,40 @@ def report(
     found = [_action(calls, cost) for calls in grouped.values()]
     found.sort(key=lambda a: a.created_at, reverse=True)
     return Report(found, _balance(session, names))
+
+
+PICTURES_COUNTED = 10
+
+
+@dataclass
+class PictureEstimate:
+    """What one picture of a model usually takes, by the last ones drawn with it (LOR-39)."""
+
+    pictures: int  # how many it was counted from; 0: nothing is known yet
+    input_tokens: int
+    output_tokens: int
+
+
+def picture_estimate(session: Session, project_id: str, model_name: str) -> PictureEstimate:
+    rows = session.execute(
+        select(UsageEvent.input_tokens, UsageEvent.output_tokens)
+        .where(
+            UsageEvent.project_id == project_id,
+            UsageEvent.operation == IMAGE_OPERATION,
+            UsageEvent.model == model_name,
+            # Some providers do not tell the tokens of a picture: such lines say nothing.
+            UsageEvent.input_tokens + UsageEvent.output_tokens > 0,
+        )
+        .order_by(UsageEvent.created_at.desc())
+        .limit(PICTURES_COUNTED)
+    ).all()
+    if not rows:
+        return PictureEstimate(0, 0, 0)
+    return PictureEstimate(
+        len(rows),
+        round(sum(r[0] for r in rows) / len(rows)),
+        round(sum(r[1] for r in rows) / len(rows)),
+    )
 
 
 def _balance(session: Session, used: set[str]) -> Balance:

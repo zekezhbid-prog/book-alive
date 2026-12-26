@@ -1096,3 +1096,11 @@ p.lacks { font: 14px/1.5 var(--sans); color: var(--muted); }
 @media (max-width: 379px) {
   .settings-tab .style-grid { grid-template-columns: minmax(0, 1fr); }
 }
+/* LOR-37: the waiting screen, the logo over a thin gold bar in the middle of the page. */
+.loading { min-height: 70vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px; }
+.loading img { width: min(261px, 70vw); height: auto; }
+.loading .live-progress { width: min(260px, 70vw); height: 6px; }
+/* On a wide screen the words lie on the light page of the book behind, so they carry their own dark plate. */
+.loading p { margin: 0; padding: 4px 14px; border-radius: var(--radius); background: rgba(10, 10, 10, 0.78); color: var(--text); font-family: var(--book); font-size: 18px; }
+/* The bar starts with the gold already in sight and runs evenly: a short wait never shows an empty track. */
+.loading .live-progress.indeterminate .live-progress-fill { animation-delay: 0s, -0.7s; animation-timing-function: linear; }

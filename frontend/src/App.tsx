@@ -5,6 +5,7 @@ import { api, type SessionInfo } from './api'
 import { errorText, LANGS, useI18n, type Lang } from './i18n'
 import AccountMenu from './components/AccountMenu'
 import { LightboxHost } from './components/Lightbox'
+import Loading from './components/Loading'
 import About from './pages/About'
 import Book from './pages/Book'
 import Entities from './pages/Entities'
@@ -68,7 +69,7 @@ export default function App() {
       ))}
     </select>
   )
-  if (!session) return <main className="page" role="status"><h1>Lorebook</h1><p>{t('app.loading')}</p></main>
+  if (!session) return <Loading />
   if (!session.authenticated) {
     return (
       <>

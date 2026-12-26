@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, ApiError, peek, type Chapter, type EntityBrief, type EntityKind, type Project } from '../api'
 import ChapterEditor, { type EditorControl } from '../components/ChapterEditor'
 import ChapterReader, { type NamedEntity } from '../components/ChapterReader'
+import Loading from '../components/Loading'
 import ProjectHeader from '../components/ProjectHeader'
 import ReviewPanel from '../components/ReviewPanel'
 import ProjectNav from '../components/ProjectNav'
@@ -76,7 +77,7 @@ export default function Book() {
   }, [activeId, epoch, project === null, fail, reloadProject])
 
   if (error && !project) return <main className="page error">{error}</main>
-  if (!project) return <main className="page muted">{t('app.loading')}</main>
+  if (!project) return <Loading />
 
   // A link to a paragraph (a quote on a card, a citation in the chat, a search hit) is
   // shown in the reading view even in a writer project: the editor cannot highlight.

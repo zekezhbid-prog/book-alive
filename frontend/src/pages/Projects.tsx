@@ -4,6 +4,7 @@ import { api, type Mode, type ProjectBrief } from '../api'
 import { errorText, useI18n } from '../i18n'
 import { askDelete } from '../dialogs'
 import { TrashIcon } from '../components/icons'
+import Loading from '../components/Loading'
 import Modal, { ModalActions } from '../components/Modal'
 
 export default function Projects() {
@@ -29,6 +30,8 @@ export default function Projects() {
     load()
   }
 
+  if (projects === null && !error) return <Loading />
+
   return (
     <main className="page">
       <div className="page-head">
@@ -39,7 +42,6 @@ export default function Projects() {
         </button>
       </div>
       {error && <p className="error">{error}</p>}
-      {projects === null && !error && <p className="muted">{t('app.loading')}</p>}
       {/* The first visit: the two ways to start, each opening the dialog in its mode. */}
       {projects?.length === 0 && (
         <div className="start-grid">
