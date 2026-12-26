@@ -167,7 +167,8 @@ export default function ChapterReader({
     </IconButton>
   )
   // No text by the lock (owner's notes 27.11, item 24): the tooltip says the state, then what
-  // a press does. The name stays the same, `aria-pressed` carries the state (LOR-46).
+  // a press does. The same words are its name for a screen reader (LOR-88); no `aria-pressed`:
+  // "Open to AI, not pressed" would say the state twice, and differently.
   const privateHint = chapter.private
     ? `${t('chapter.private.on')}. ${t('chapter.private.do_open')}`
     : `${t('chapter.private.off')}. ${t('chapter.private.do_close')}`
@@ -190,10 +191,8 @@ export default function ChapterReader({
           </>
         )}
         <IconButton
-          label={t('chapter.private.on')} small on={chapter.private}
+          label={privateHint} small on={chapter.private}
           onClick={togglePrivate}
-          title={privateHint}
-          aria-pressed={chapter.private}
         >
           <LockIcon open={!chapter.private} />
         </IconButton>

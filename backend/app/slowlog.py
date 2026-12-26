@@ -103,7 +103,10 @@ def check(loop: asyncio.AbstractEventLoop, timeout: float = 30.0, total: int = 4
         )
 
 
-def start_watchdog(loop: asyncio.AbstractEventLoop) -> None:
+def start_watchdog(loop: asyncio.AbstractEventLoop) -> threading.Event:
+    """Starts the watching thread; setting the returned event stops it (the app does it on
+    shutdown, before the loop closes)."""
+    stopped = threading.Event()
     total = 40
 
     def grab_total() -> None:
@@ -113,11 +116,13 @@ def start_watchdog(loop: asyncio.AbstractEventLoop) -> None:
     loop.call_soon_threadsafe(grab_total)
 
     def watch() -> None:
-        while not loop.is_closed():
-            time.sleep(WATCH_SECONDS)
+        while not stopped.wait(WATCH_SECONDS):
             try:
                 check(loop, total=total)
             except Exception:  # noqa: BLE001 - the watchdog must never take the app down
+                if stopped.is_set() or loop.is_closed():
+                    return  # the app closed while the loop was being asked
                 _log.exception("watchdog failed")
 
     threading.Thread(target=watch, daemon=True, name="watchdog").start()
+    return stopped

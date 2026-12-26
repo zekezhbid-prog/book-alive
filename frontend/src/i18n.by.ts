@@ -326,6 +326,7 @@ export const by: Record<string, string> = {
   'chat.empty_book': 'У кнізе пакуль няма тэксту, шукаць няма дзе.',
   'side.chat': 'Чат',
   'side.review': 'Чэк-ліст',
+  'side.review.hint': 'Праверкі тэксту, лічбы па раздзелах і водгук бэта-чытача',
   'review.title': 'Чэк-ліст',
   'review.hint': 'Паказвае заўвагі; кнігу змяняе толькі кнопка «Выправіць афармленне». Пункты з зорачкамі ШІ трацяць токены, астатнія бясплатныя.',
   'description.title': 'Апісанне',
@@ -510,6 +511,7 @@ export const by: Record<string, string> = {
   'usage.op.review_editorial': 'Выдавецкая вычытка',
   'usage.op.review_contradictions': 'Пошук супярэчнасцяў',
   'side.versions': 'Версіі',
+  'side.versions.hint': 'Захаваныя станы ўсёй кнігі: можна вярнуцца да любога',
 
   'tabs.style': 'Стыль',
   'style.title': 'Стыль праекта',

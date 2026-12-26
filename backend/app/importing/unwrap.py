@@ -92,6 +92,8 @@ def _is_verse(block: list[str]) -> bool:
     """A stanza: no line goes on in lower case. The width of the book says nothing here, a long
     line of verse may reach it. Two lines must also be about equally long: the second line of
     a short paragraph may begin with a capital too."""
+    # shortcut: a stanza with a line in lower case that also reaches the width of the book is
+    # taken for prose and may be joined; redo when a real book of such verse loses its lines.
     if len(block) < 2 or any(_goes_on(line) for line in block[1:]):
         return False
     lengths = [len(line.strip()) for line in block]

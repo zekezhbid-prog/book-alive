@@ -434,6 +434,7 @@ const ru = {
   'chat.empty_book': 'В книге пока нет текста, искать негде.',
   'side.chat': 'Чат',
   'side.review': 'Чек-лист',
+  'side.review.hint': 'Проверки текста, цифры по главам и отзыв бета-читателя',
   'review.title': 'Чек-лист',
   'review.hint': 'Показывает замечания; книгу меняет только кнопка «Исправить оформление». Пункты со звёздочками ИИ тратят токены, остальные бесплатны.',
   'description.title': 'Описание',
@@ -652,6 +653,7 @@ const ru = {
   'usage.op.review_editorial': 'Издательская вычитка',
   'usage.op.review_contradictions': 'Поиск противоречий',
   'side.versions': 'Версии',
+  'side.versions.hint': 'Сохранённые состояния всей книги: можно вернуться к любому',
 
   'tabs.style': 'Стиль',
   'style.title': 'Стиль проекта',
@@ -1700,6 +1702,7 @@ const en: Record<keyof typeof ru, string> = {
   'chat.empty_book': 'The book has no text yet, so there is nothing to search.',
   'side.chat': 'Chat',
   'side.review': 'Checklist',
+  'side.review.hint': 'Checks of the text, numbers by chapter and a beta reader’s review',
   'review.title': 'Checklist',
   'review.hint': 'Shows remarks; only the «Fix typesetting» button changes the book. Items with the AI stars spend tokens, the rest are free.',
   'description.title': 'Description',
@@ -1918,6 +1921,7 @@ const en: Record<keyof typeof ru, string> = {
   'usage.op.review_editorial': 'Editorial polish',
   'usage.op.review_contradictions': 'Contradiction check',
   'side.versions': 'Versions',
+  'side.versions.hint': 'Saved states of the whole book: you can go back to any of them',
 
   'tabs.style': 'Style',
   'style.title': 'Project style',

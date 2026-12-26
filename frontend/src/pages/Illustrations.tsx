@@ -247,8 +247,9 @@ function IllustrationChat({ id, project, onMade, onClose, onDeleted, onDropped }
         target = (await api.createIllustration(project.id)).id
         madeHere.current = true
         if (open.current) onMade(target)
-        // The name typed before the first words.
-        if (item?.title) await api.renameIllustration(target, item.title)
+        // The name typed before the first words. Not kept: the words still go on (LOR-84).
+        if (item?.title)
+          await api.renameIllustration(target, item.title).catch((e) => setError(errorText(t, e)))
       }
       const answered = await api.askIllustration(target, words, from ?? undefined)
       setItem(answered)
@@ -256,8 +257,18 @@ function IllustrationChat({ id, project, onMade, onClose, onDeleted, onDropped }
       if (!showPrompt) await draw(answered)
     } catch (e) {
       setError(errorText(t, e))
-      if (target) api.illustration(target).then(setItem, () => {})
-      else setText(words)
+      // Words the server has not kept go back into the field, with their place in the book.
+      const giveBack = () => {
+        setText(words)
+        setSource(from)
+      }
+      const kept = item?.messages.length ?? 0
+      if (!target) giveBack()
+      else
+        await api.illustration(target).then((now) => {
+          setItem(now)
+          if (now.messages.length === kept) giveBack()
+        }, giveBack)
     }
     setBusy('')
   }

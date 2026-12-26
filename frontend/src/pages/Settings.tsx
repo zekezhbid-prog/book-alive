@@ -41,7 +41,13 @@ export default function Settings() {
   const [settings, setSettings] = useState<ModelSettings | null>(null);
   const [error, setError] = useState("");
   const [accounts, setAccounts] = useState(false);
-  const [langSaved, setLangSaved] = useState(false);
+  // Counts the choices of a language: "Saved" shows after each and goes away by itself (LOR-85).
+  const [langSaved, setLangSaved] = useState(0);
+  useEffect(() => {
+    if (!langSaved) return;
+    const timer = setTimeout(() => setLangSaved(0), 3000);
+    return () => clearTimeout(timer);
+  }, [langSaved]);
   const [isAdmin, setIsAdmin] = useState(false);
   // Opened from inside a project (the account menu adds ?project=<id>).
   const [params, setParams] = useSearchParams();
@@ -127,14 +133,14 @@ export default function Settings() {
             {lang !== "en" && <span lang="en"> / Language</span>}
           </h2>
           <span className="muted small" role="status">
-            {langSaved && t("app.saved")}
+            {langSaved > 0 && t("app.saved")}
           </span>
           <select
             className="input lang-select"
             value={lang}
             onChange={(e) => {
               setLang(e.target.value as Lang);
-              setLangSaved(true);
+              setLangSaved((n) => n + 1);
             }}
             aria-label={t("settings.language")}
           >

@@ -39,10 +39,11 @@ export default function ProjectHeader({ project, children, chat }: Props) {
   const base = `/projects/${project.id}`
   // The checklist and versions are the writer's tools: they open beside the text of the
   // book. They look like the tabs and follow them in the same row.
-  const writerTool = (tool: Side) => (
+  const writerTool = (tool: Exclude<Side, 'chat'>) => (
     <button
       className={`tab tool-tab ${side === tool ? 'active' : ''}`}
-      title={t(`side.${tool}`)}
+      // The word alone does not say what is inside (LOR-86).
+      title={t(`side.${tool}.hint`)}
       aria-pressed={side === tool}
       onClick={() => {
         // A second press folds the panel; nothing opens in its place.

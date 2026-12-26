@@ -612,7 +612,8 @@ body:has(.chat-dock) main.page { margin-right: calc(var(--dock) + 16px); }
 .guide-dots button.active { background: var(--accent); }
 .guide-dots span { margin-left: 6px; }
 @media (max-width: 900px) {
-  .guide { height: auto; min-height: calc(100dvh - 100px); }
+  /* LOR-89: the bar (61px on a tablet) and the margins (48px) with it fill the screen, no scroll. */
+  .guide { height: auto; min-height: calc(100dvh - 109px); }
   .guide-slide { grid-template-columns: 1fr; gap: 14px; align-content: start; }
   .guide-text h1 { font-size: 22px; margin-bottom: 10px; }
   .guide-points { gap: 6px; font-size: 14px; line-height: 1.45; }
@@ -678,7 +679,7 @@ body:has(.chat-dock) main.page { margin-right: calc(var(--dock) + 16px); }
 /* No count to show (one model call): a striped segment runs across (owner's notes 27.11, item 32). */
 .live-progress.indeterminate .live-progress-fill { position: absolute; top: 0; bottom: 0; width: 38%; animation: progress-flow 1.4s linear infinite, progress-run 1.8s ease-in-out infinite; }
 @keyframes progress-run { from { left: -38%; } to { left: 100%; } }
-@media (prefers-reduced-motion: reduce) { .live-progress.indeterminate .live-progress-fill { left: 0; width: 100%; } }
+@media (prefers-reduced-motion: reduce) { .live-progress.indeterminate .live-progress-fill { left: 0; width: 100%; animation: none; } }
 @media (prefers-reduced-motion: reduce) { .live-progress::after, .live-progress-fill, .live-progress-fill::after { animation: none; } }
 
 /* On a phone improve, export, delete and the cross stand in one row at the top right, the

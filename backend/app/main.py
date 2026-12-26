@@ -29,8 +29,9 @@ async def lifespan(app: FastAPI):
     with Session(get_engine()) as session:
         runner.mark_interrupted(session)
         ensure_hubris(session)
-    slowlog.start_watchdog(asyncio.get_running_loop())
+    watchdog = slowlog.start_watchdog(asyncio.get_running_loop())
     yield
+    watchdog.set()
 
 
 app = FastAPI(

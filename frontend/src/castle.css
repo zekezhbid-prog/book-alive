@@ -1029,7 +1029,9 @@ p.lacks { font: 14px/1.5 var(--sans); color: var(--muted); }
   /* LOR-17: the checklist and versions cover the screen, like the chat, instead of opening
      under the chapter; the cross stays in the corner. */
   .workspace > .side { position: fixed; inset: 0; z-index: 50; min-height: 0; border-top: 0; overflow-y: auto; overscroll-behavior: contain; }
-  .workspace > .side > .side-close { position: fixed; }
+  .workspace > .side > .side-close { position: fixed; min-width: 44px; min-height: 44px; }
+  /* LOR-93: the heading's middle is level with the cross's: 18 + 32/2 = 12 + 44/2. */
+  .workspace > .side > .stack > h4:first-child { display: flex; align-items: center; min-height: 32px; padding-right: 48px; }
   html:has(.workspace.with-side), body:has(.workspace.with-side) { overflow: hidden; }
   /* LOR-17: в подсвеченной главе писателя оставляем над текстом две кнопки из строки вкладок. */
   #root:has(.workspace.reading-open):has(.topbar .tool-tab) {

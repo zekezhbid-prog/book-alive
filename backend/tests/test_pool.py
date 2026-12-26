@@ -194,3 +194,26 @@ def test_watchdog_reports_a_blocked_loop(caplog):
         thread.join(5)
     messages = [r.getMessage() for r in caplog.records if r.name == "app.slowlog"]
     assert any("event loop" in m for m in messages)
+
+
+def test_watchdog_stops_quietly_with_the_app(monkeypatch, caplog):
+    import threading
+    import time as _time
+
+    from app import slowlog
+
+    monkeypatch.setattr(slowlog, "WATCH_SECONDS", 0.05)
+    before = set(threading.enumerate())
+    loop, thread = _loop_in_thread()
+    with caplog.at_level("WARNING", logger="app.slowlog"):
+        stopped = slowlog.start_watchdog(loop)
+        watcher = next(t for t in threading.enumerate() if t.name == "watchdog" and t not in before)
+        _time.sleep(0.2)  # it has looked at the loop a few times
+        assert watcher.is_alive()
+        stopped.set()
+        watcher.join(5)
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(5)
+        loop.close()
+    assert not watcher.is_alive()
+    assert not [r for r in caplog.records if "watchdog failed" in r.getMessage()]

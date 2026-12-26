@@ -146,6 +146,7 @@ export default function ReviewPanel({ project, chapterId, onClose, onChanged }: 
   return (
     <div className="stack">
       <h4>{t('review.title')}</h4>
+      <p className="muted small">{t('side.review.hint')}</p>
       {loadError && <p className="error">{loadError}</p>}
       {KINDS.map((kind) => (
         <button

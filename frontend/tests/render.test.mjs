@@ -81,7 +81,7 @@ test('checks wait for their cost and leave out a chapter closed for AI', async (
   assert.ok(off(await html(h(BetaSetup, { project, initial: 'c1', onStart() {} })), 'Получить отзыв'))
 })
 
-/** The chapter's lock as drawn: its tooltip and whether it is pressed. */
+/** The chapter's lock as drawn: its tooltip and its name for a screen reader. */
 async function lock(isPrivate) {
   const { default: ChapterReader } = await load('/src/components/ChapterReader.tsx')
   const { I18nProvider } = await load('/src/i18n.tsx')
@@ -89,7 +89,7 @@ async function lock(isPrivate) {
   const project = { id: 'p1', mode: 'writer', chapters: [chapter] }
   const reader = h(ChapterReader, { project, chapter, names: [], onError: () => {} })
   const html = renderToStaticMarkup(h(I18nProvider, null, h(MemoryRouter, null, reader)))
-  const button = html.match(/<button[^>]*aria-label="Закрыта для ИИ"[^>]*>/)?.[0]
+  const button = html.match(/<button[^>]*aria-label="(?:Закрыта|Открыта) для ИИ[^>]*>/)?.[0]
   assert.ok(button, 'the lock is drawn')
   return button
 }
@@ -97,8 +97,8 @@ async function lock(isPrivate) {
 test('the lock says the state first, then what a press does', async () => {
   const shut = await lock(true)
   assert.match(shut, /title="Закрыта для ИИ\. Нажмите, чтобы открыть/)
-  assert.match(shut, /aria-pressed="true"/)
+  assert.match(shut, /aria-label="Закрыта для ИИ\. Нажмите, чтобы открыть/)
   const open = await lock(false)
   assert.match(open, /title="Открыта для ИИ\. Нажмите, чтобы закрыть/)
-  assert.match(open, /aria-pressed="false"/)
+  assert.match(open, /aria-label="Открыта для ИИ\. Нажмите, чтобы закрыть/)
 })

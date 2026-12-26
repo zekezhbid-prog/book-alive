@@ -69,6 +69,7 @@ export default function VersionsPanel({ project, onChanged, onError }: Props) {
   return (
     <div className="stack">
       <h4>{t('versions.title')}</h4>
+      <p className="muted small">{t('side.versions.hint')}</p>
       {version && (
         <div>
           <b>{t('versions.current', { n: version.number })}</b>

@@ -12,7 +12,7 @@ import VersionsPanel from '../components/VersionsPanel'
 import { askDelete } from '../dialogs'
 import { errorText, useI18n } from '../i18n'
 import { savesSettled } from '../saveQueue'
-import { saveView, useSide, useView, type View } from '../view'
+import { leaveSide, saveView, useSide, useView, type View } from '../view'
 import IconButton from '../components/IconButton'
 
 export default function Book() {
@@ -35,6 +35,7 @@ export default function Book() {
   const [side, setSide] = useSide(projectId)
   // Крестик и переход к тексту закрывают панель, не раскрывая чат.
   const closeSide = () => setSide('chat')
+  useEffect(() => () => leaveSide(projectId), [projectId])
   const editor = useRef<EditorControl | null>(null)
 
   const fail = useCallback((e: unknown) => setError(errorText(t, e)), [t])
