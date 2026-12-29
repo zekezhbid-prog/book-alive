@@ -112,12 +112,12 @@ def review_chapter(
 # A book does not fit one request: the reader first reads chapter by chapter and keeps short
 # private notes (one request each, nothing stored), then writes one review from all of them.
 NOTES_WORDS = 250
-NOTES_CHARS = 4_000  # per chapter, what the client sends back
+NOTES_CHARS = 4_000  # per chapter
 
 
-def chapters_hash(chapters: list[Chapter]) -> str:
-    """Changes when any of the chapters read changes."""
-    return text_hash("|".join(c.content_hash for c in chapters))
+def chapters_hash(hashes: list[str]) -> str:
+    """One hash of the chapters' `content_hash`: changes when any of the chapters changes."""
+    return text_hash("|".join(hashes))
 
 
 def _notes_system(reader: str) -> str:
@@ -164,11 +164,13 @@ def review_book(
     project: Project,
     chapters: list[Chapter],
     notes: list[str],
+    hashes: list[str],
     reader: str,
     tone: str,
     asks: list[str],
 ) -> BetaReview:
-    """One review of the chapters read, written from the notes kept on each of them."""
+    """One review of the chapters read, written from the notes kept on each of them. `hashes`
+    are of the texts the notes were taken from: a chapter may have been changed since."""
     asks = [a for a in ASKS if a in asks] or DEFAULT_ASKS
     reader = reader if reader in READERS else "casual"
     tone = tone if tone in TONES else "soft"
@@ -185,7 +187,7 @@ def review_book(
         project_id=project.id,
         chapter_id="",
         chapter_ids=[c.id for c in chapters],
-        chapter_hash=chapters_hash(chapters),
+        chapter_hash=chapters_hash(hashes),
         reader=reader,
         tone=tone,
         asks=asks,

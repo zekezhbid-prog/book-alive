@@ -102,3 +102,50 @@ test('the lock says the state first, then what a press does', async () => {
   assert.match(open, /title="Открыта для ИИ\. Нажмите, чтобы закрыть/)
   assert.match(open, /aria-label="Открыта для ИИ\. Нажмите, чтобы закрыть/)
 })
+
+test('a page follows a job until its end, and a restarted server is not taken for one', async () => {
+  const { nextStep } = await load('/src/useJob.ts')
+  const job = { id: 'a', running: true }
+  assert.equal(nextStep('a', job), 'wait')
+  assert.equal(nextStep('a', { ...job, running: false }), 'end')
+  // Another job took its place (started in another tab): that one is followed now.
+  assert.equal(nextStep('a', { ...job, id: 'b' }), 'wait')
+  assert.equal(nextStep('a', null), 'lost')
+})
+
+test('a page opened while the connection is down still finds the job', async () => {
+  const { findJob } = await load('/src/useJob.ts')
+  const job = { id: 'a', running: true }
+  let asked = 0
+  const flaky = async () => {
+    asked += 1
+    if (asked < 3) throw new TypeError('Failed to fetch')
+    return job
+  }
+  const pause = async () => {}
+  assert.deepEqual(await findJob(flaky, { stopped: false }, pause), { job, late: true })
+  assert.equal(asked, 3)
+  assert.deepEqual(await findJob(async () => null, { stopped: false }, pause), { job: null, late: false })
+
+  // Another book or scene is opened during the pause: the old one is not asked about again.
+  const search = { stopped: false }
+  asked = 0
+  assert.equal(await findJob(flaky, search, async () => void (search.stopped = true)), null)
+  assert.equal(asked, 1)
+  // Or while the answer is on its way: it is not used.
+  const left = { stopped: false }
+  assert.equal(await findJob(async () => ((left.stopped = true), job), left, pause), null)
+})
+
+test('the progress of a check says how long it has been going', async () => {
+  const { CheckProgress } = await load('/src/components/CheckWindow.tsx')
+  const job = { id: 'a', done: 1, total: 4, seconds: 754, ai: true }
+  const page = await html(h(CheckProgress, { text: 'Проверяю главу 2 из 4: Дом', job }))
+  assert.match(page, /Идёт 12 мин 3[34] с\./)
+  assert.match(page, /Страницу можно закрыть/)
+  assert.match(page, /aria-valuenow="25"/)
+  assert.match(page, /Модель может отвечать/)
+  const free = await html(h(CheckProgress, { text: 'Проверяю', job: { ...job, ai: false } }))
+  assert.match(free, /Страницу можно закрыть/)
+  assert.doesNotMatch(free, /Модель может отвечать/)
+})

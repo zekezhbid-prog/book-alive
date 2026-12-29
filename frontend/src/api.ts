@@ -257,6 +257,25 @@ export interface PictureEstimate {
   output_tokens: number
 }
 
+/** Long work of the server (a check, a review, a video prompt): it goes on without the page. */
+export interface JobState {
+  id: string
+  kind: string
+  /** What is being done now: chapter | notes | compare | writing. */
+  step: string
+  /** What on: a chapter's title; for a video prompt, the user's words. */
+  detail: string
+  done: number
+  total: number
+  running: boolean
+  seconds: number
+  /** Id of what was saved. */
+  result: string
+  error: string
+  /** A model is asked; false for a check done by code alone. */
+  ai: boolean
+}
+
 export interface Run {
   id: string
   kind: EntityKind
@@ -268,8 +287,8 @@ export interface Run {
   /** What the reconciliation did: [name, merged into] and [unnamed card, joined to]. */
   merged: [string, string][]
   adopted: [string, string][]
-  /** How long the run took, once it has ended. */
-  seconds: number | null
+  /** How long the run took, or has been going. */
+  seconds: number
   stage: string
   stage_done: number
   stage_total: number
@@ -403,6 +422,8 @@ export interface ChatThread {
   /** A question still being answered (the page may have been left meanwhile). */
   pending_question: string
   status: ChatStatus | null
+  /** Since that question was asked, by the server's clock. */
+  seconds: number
 }
 
 /** A step the chat agent has started: shown while the user waits for the answer. */
@@ -863,17 +884,13 @@ export const api = {
     request<Project>('POST', `/projects/${projectId}/versions/${versionId}/rollback`),
 
   reviewChecks: (projectId: string) => request<ReviewChecks>('GET', `/projects/${projectId}/review/checks`),
-  review: (projectId: string, kind: ReviewKind, chapterId: string, checks: string[]) =>
-    request<{ kind: ReviewKind; remarks: Remark[] }>('POST', `/projects/${projectId}/review`, {
-      kind,
-      chapter_id: chapterId,
-      checks,
-    }),
+  /** Starts a check; it goes on by itself, `reviewJob` tells how far it is. */
+  startReview: (projectId: string, kind: ReviewKind, chapterIds: string[], checks: string[]) =>
+    request<JobState>('POST', `/projects/${projectId}/review`, { kind, chapter_ids: chapterIds, checks }),
+  reviewJob: (projectId: string) => request<JobState | null>('GET', `/projects/${projectId}/review/job`),
   reviewRuns: (projectId: string, kind: ReviewKind) =>
     request<ReviewRunBrief[]>('GET', `/projects/${projectId}/review/runs?kind=${kind}`),
   reviewRun: (projectId: string, id: string) => request<ReviewRun>('GET', `/projects/${projectId}/review/runs/${id}`),
-  keepReviewRun: (projectId: string, run: { kind: ReviewKind; chapter_ids: string[]; checks: string[]; remarks: Remark[] }) =>
-    request<ReviewRun>('POST', `/projects/${projectId}/review/runs`, run),
   updateReviewRun: (projectId: string, id: string, remarks: Remark[]) =>
     request<ReviewRun>('PUT', `/projects/${projectId}/review/runs/${id}`, { remarks }),
   deleteReviewRun: (projectId: string, id: string) =>
@@ -885,18 +902,10 @@ export const api = {
   betaEstimate: (projectId: string, chapterIds: string[], choice: { asks: string[]; reader: string; tone: string }) =>
     request<Estimate>('POST', `/projects/${projectId}/beta/estimate`, { chapter_ids: chapterIds, ...choice }),
   betaReviews: (projectId: string) => request<BetaReview[]>('GET', `/projects/${projectId}/beta`),
-  betaReview: (projectId: string, chapterId: string, choice: { asks: string[]; reader: string; tone: string }) =>
-    request<BetaReview>('POST', `/projects/${projectId}/beta`, { chapter_id: chapterId, ...choice }),
-  /** The reader's private notes on one chapter: the first step of a review of several. */
-  betaNotes: (projectId: string, chapterId: string, reader: string) =>
-    request<{ notes: string }>('POST', `/projects/${projectId}/beta/notes`, { chapter_id: chapterId, reader }),
-  /** One review of several chapters, written from the notes on each of them. */
-  betaBookReview: (
-    projectId: string,
-    chapterIds: string[],
-    notes: string[],
-    choice: { asks: string[]; reader: string; tone: string },
-  ) => request<BetaReview>('POST', `/projects/${projectId}/beta/book`, { chapter_ids: chapterIds, notes, ...choice }),
+  /** Starts one review of the chosen chapters, as `startReview`. */
+  startBeta: (projectId: string, chapterIds: string[], choice: { asks: string[]; reader: string; tone: string }) =>
+    request<JobState>('POST', `/projects/${projectId}/beta`, { chapter_ids: chapterIds, ...choice }),
+  betaJob: (projectId: string) => request<JobState | null>('GET', `/projects/${projectId}/beta/job`),
   deleteBetaReview: (projectId: string, id: string) => request<void>('DELETE', `/projects/${projectId}/beta/${id}`),
   /** Typesetting fixed in the chosen chapters; unsaved work is saved as a version first. */
   fixTypography: (projectId: string, chapterIds: string[]) =>
@@ -1102,15 +1111,18 @@ export const api = {
       paragraph_from: from,
       paragraph_to: to,
     }),
-  buildScenePrompt: (id: string, note: string) =>
-    request<Scene>('POST', `/scenes/${id}/prompt`, { note }),
+  /** Start writing (changing) the video prompt; `said` and `reply` are the lines kept with it,
+   *  `refsChanged` is added if the pictures are changed by hand meanwhile. */
+  buildScenePrompt: (id: string, note: string, said: string, reply: string, refsChanged: string) =>
+    request<JobState>('POST', `/scenes/${id}/prompt`, { note, said, reply, refs_changed: refsChanged }),
+  scenePromptJob: (id: string) => request<JobState | null>('GET', `/scenes/${id}/job`),
   scenePromptEstimate: (id: string) => request<Estimate>('GET', `/scenes/${id}/prompt/estimate`),
   drawEstimate: (projectId: string, model: string) =>
     request<PictureEstimate>('GET', `/projects/${projectId}/images/estimate?model=${encodeURIComponent(model)}`),
   refineFramePrompt: (id: string, prompt: string, change: string) =>
     request<{ text: string }>('POST', `/scenes/${id}/frame-prompt/refine`, { prompt, change }),
-  refineScenePrompt: (id: string, change: string) =>
-    request<Scene>('POST', `/scenes/${id}/prompt/refine`, { change }),
+  refineScenePrompt: (id: string, change: string, said: string, reply: string, refsChanged: string) =>
+    request<JobState>('POST', `/scenes/${id}/prompt/refine`, { change, said, reply, refs_changed: refsChanged }),
   saveScenePrompt: (id: string, prompt: string) =>
     request<Scene>('PUT', `/scenes/${id}/prompt`, { prompt }),
   /** The user's own choice of the pictures that go with the scene; empty: back to the rules. */

@@ -3,7 +3,7 @@ import json
 import zipfile
 
 from app.models import Scene
-from app.scenes import export
+from app.scenes import episodes, export
 from app.scenes.export import CLIP_SECONDS, ExportOptions, Line, Plan, Shot, clips_of, tidy
 from tests.test_scenes import book, session  # noqa: F401  (fixtures)
 
@@ -167,11 +167,11 @@ def test_export_api_asks_for_a_model_and_a_known_format(client, session, book): 
 def test_every_scene_of_an_episode_archive_has_a_shot_plan(client, session, book, monkeypatch):  # noqa: F811 (fixtures from test_scenes)
     """Owner's notes 30.11, item 105: a scene's plan from its own export goes into the
     episode's archive as it is; a scene without one gets it from the model first."""
-    from app.scenes import service, splitting
+    from app.scenes import splitting
 
     first = _scene(client, session, book)
     second = splitting.mark_scene(session, book.mill, 4, 4, "Вечер")
-    service.group_scenes(session, first, [second.id])
+    episodes.group_scenes(session, first, [second.id])
     monkeypatch.setattr("app.api.scenes._text_model", lambda *a: PlanModel())
     exported = client.post(f"/api/scenes/{first.id}/export", json={"duration": 10})
     assert exported.status_code == 200

@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import Chapter, Episode, Image, Project, Scene
-from app.scenes.service import episode_references, references
+from app.scenes.episodes import episode_references
+from app.scenes.references import references
 
 _LATIN = dict(
     zip(

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -58,7 +58,7 @@ class RunOut(BaseModel):
     merged: list[list[str]] = []
     adopted: list[list[str]] = []
     # How long the run took, once it has ended.
-    seconds: int | None = None
+    seconds: int = 0
     # The final step after the chapters, while it runs: name and progress.
     stage: str = ""
     stage_done: int = 0
@@ -194,13 +194,15 @@ def _card_of(run: AnalysisRun) -> Entity | None:
     return session.get(Entity, run.entity_id) if session else None
 
 
-def _seconds(run: AnalysisRun) -> int | None:
-    if run.finished_at is None:
-        return None
-    started, ended = run.created_at, run.finished_at
-    # The database may hand back naive datetimes; both are UTC.
-    started, ended = started.replace(tzinfo=None), ended.replace(tzinfo=None)
-    return max(0, round((ended - started).total_seconds()))
+def _seconds(run: AnalysisRun) -> int:
+    """How long the run took, or has been going (LOR-19)."""
+    ended = run.finished_at or datetime.now(UTC)
+    return max(0, round((_utc(ended) - _utc(run.created_at)).total_seconds()))
+
+
+def _utc(moment: datetime) -> datetime:
+    """The database may hand back a naive datetime; it is UTC."""
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 @router.post("/projects/{project_id}/analysis/estimate")

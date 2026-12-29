@@ -89,8 +89,8 @@ export default function App() {
       {/* The mark on the left, then the open book's title, tabs and search (pages put them
           into the slot); the name of the app and the account menu in the right corner. */}
       <header className="topbar">
-        {/* The name of the app leads to what it is; the projects are in the account menu. */}
-        <Link to="/about" className="brand" title="Lorebook">
+        {/* The mark leads home, to the projects; the guide is in the account menu (LOR-53). */}
+        <Link to="/" className="brand" title={t('nav.my_projects')} aria-label={t('nav.my_projects')}>
           <img className="brand-logo" src="/logo-small.webp" alt="Lorebook" />
         </Link>
         <div id="topbar-slot" className="topbar-slot" />

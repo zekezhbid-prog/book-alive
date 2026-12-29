@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { marked } from '../marked'
-import { api, type ImageSize, type Scene, type SceneLine } from '../api'
+import { api, ApiError, type ImageSize, type JobState, type Scene, type SceneLine } from '../api'
 import { ask } from '../dialogs'
 import { errorText, useI18n } from '../i18n'
+import { useJob } from '../useJob'
 import { Composer } from './Composer'
+import Elapsed from './Elapsed'
 import { Bubble, DialogLog, DrawnPicture, PromptFold, RefFold, RefThumbs, type RefItem } from './DrawDialog'
 import { PaperclipIcon, RefreshIcon } from './icons'
 import { useShowPrompt } from '../showPrompt'
@@ -58,10 +60,6 @@ export function SceneDialog({ projectId, scene, aiReady, hasStyle, onChange, onA
   const lines = scene.chat
   const last = lines[lines.length - 1]
 
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: 'nearest' })
-  }, [lines.length, busy])
-
   /** One step: the user's words, the model's work, then both lines are kept. */
   const step = async (
     kind: Busy,
@@ -85,22 +83,51 @@ export function SceneDialog({ projectId, scene, aiReady, hasStyle, onChange, onA
       setSaid('')
     }
   }
+  // The video prompt is written on the server by itself: it and its lines of the dialogue are
+  // kept even if the page is closed; opened again, the page shows the work going on (LOR-19).
+  const typed = useRef('')
+  const [job, follow] = useJob(
+    scene.id,
+    () => api.scenePromptJob(scene.id),
+    (ended) => {
+      const failure = ended ? ended.error : 'job_lost'
+      if (!failure) return void api.scene(scene.id).then(onChange, (e) => setError(errorText(t, e)))
+      setError(errorText(t, new ApiError(502, failure)))
+      // The words go back to the field to be sent again.
+      setText((had) => had || typed.current)
+    },
+  )
+  const write = async (words: string, start: () => Promise<JobState>) => {
+    setBusy('prompt')
+    setError('')
+    try {
+      follow(await start())
+      typed.current = words
+      setText('')
+    } catch (e) {
+      setError(errorText(t, e))
+    } finally {
+      setBusy('')
+    }
+  }
+  const working: Busy = job ? 'prompt' : busy
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'nearest' })
+  }, [lines.length, working])
   const say = (words: string) => step('', words, async () => [])
 
   // Not every picture the scene wants is there: asked before going on with what there is.
   const enoughRefs = async () => !scene.missing.length || (await ask(t('scene.missing.confirm')))
   const build = async (note: string) => {
     if (!(await enoughRefs())) return
-    await step('prompt', note || t('scene.chat.build'), async () => {
-      const next = await api.buildScenePrompt(scene.id, note)
-      return [{ role: 'assistant', kind: 'prompt', text: t('scene.chat.built'), prompt: next.prompt }]
-    })
+    await write(note, () =>
+      api.buildScenePrompt(scene.id, note, note || t('scene.chat.build'), t('scene.chat.built'), t('scene.refs.changed')),
+    )
   }
   const refine = (change: string) =>
-    step('prompt', change, async () => {
-      const next = await api.refineScenePrompt(scene.id, change)
-      return [{ role: 'assistant', kind: 'prompt', text: t('scene.chat.refined'), prompt: next.prompt }]
-    })
+    write(change, () =>
+      api.refineScenePrompt(scene.id, change, change, t('scene.chat.refined'), t('scene.refs.changed')),
+    )
   // "Show the prompt" on: the frame's prompt first, drawn by "Draw" (owner's notes 28.11,
   // items 46, 51); off: drawn at once.
   const frame = () =>
@@ -158,7 +185,7 @@ export function SceneDialog({ projectId, scene, aiReady, hasStyle, onChange, onA
   useEffect(() => {
     if (enrichAsk === asked.current) return
     asked.current = enrichAsk
-    if (!busy && aiReady) void enrich('', enrichSub)
+    if (!working && aiReady) void enrich('', enrichSub)
     // Only a new press; `enrich` reads the current scene.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enrichAsk])
@@ -222,7 +249,7 @@ export function SceneDialog({ projectId, scene, aiReady, hasStyle, onChange, onA
   const frameUrl = (m: Required<SceneLine>, n: number) => (m.image_url ? `${m.image_url}?v=${n}` : '')
   const frames = lines.map(frameUrl).filter(Boolean)
   const lastPrompt = lines.map((m) => m.kind).lastIndexOf('prompt')
-  const off = busy !== '' || !aiReady
+  const off = working !== '' || !aiReady
 
   const reply = (label: string, onClick: () => void, dim = false, draws = false, builds = false) => (
     <button
@@ -346,23 +373,24 @@ export function SceneDialog({ projectId, scene, aiReady, hasStyle, onChange, onA
           <MissingLinks label={t('scene.chat.lacks')} missing={scene.missing} onPick={onAddReference} />
         </Bubble>
         {lines.map(line)}
-        {said && (
+        {(said || job?.detail) && (
           <Bubble role="user">
-            <p>{said}</p>
+            <p>{said || job?.detail}</p>
           </Bubble>
         )}
-        {busy && busy !== 'apply' && (
+        {working && working !== 'apply' && (
           <Bubble role="assistant">
             <p className="chat-progress">
-              {busy === 'prompt'
+              {working === 'prompt'
                 ? t('scene.build.busy')
-                : busy === 'enrich'
+                : working === 'enrich'
                   ? t('scene.enrich.busy')
                   : t('generate.image.busy')}
             </p>
+            {job && <Elapsed key={job.id} seconds={job.seconds} />}
           </Bubble>
         )}
-        {!busy && <div className="quick-replies">{replies()}</div>}
+        {!working && <div className="quick-replies">{replies()}</div>}
       </DialogLog>
       {cost.error ? (
         <EstimateFailed cost={cost} />

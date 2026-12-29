@@ -1,4 +1,6 @@
 import io
+import threading
+import time
 import zipfile
 
 import pytest
@@ -20,7 +22,7 @@ from app.models import (
     new_id,
     text_hash,
 )
-from app.scenes import archive, service, splitting
+from app.scenes import archive, episodes, references, service, splitting, texts
 from tests.test_images import PNG
 
 PARAGRAPHS = [
@@ -171,9 +173,9 @@ def test_names_in_a_title_line_are_not_the_scene_cast(session, book):
     model = FakeModel([{"from": 0, "to": 1, "title": "Дорога", "characters": ["Лана", "Ростан"]}])
     [scene] = split(session, model, chapter)
     assert {session.get(Entity, i).name for i in scene.entity_ids} == {"Ростан"}
-    assert service.is_heading("Пилигримы Цирона", "Пилигримы Цирона MAIN", "")
-    assert not service.is_heading("Цирон!", "Пилигримы Цирона MAIN", "")
-    assert not service.is_heading("Адбыўся цуд.", "Пилигримы Цирона MAIN", "")
+    assert texts.is_heading("Пилигримы Цирона", "Пилигримы Цирона MAIN", "")
+    assert not texts.is_heading("Цирон!", "Пилигримы Цирона MAIN", "")
+    assert not texts.is_heading("Адбыўся цуд.", "Пилигримы Цирона MAIN", "")
     manual = splitting.mark_scene(session, chapter, 0, 1, "")
     assert {session.get(Entity, i).name for i in manual.entity_ids} == {"Ростан"}
 
@@ -229,7 +231,7 @@ def test_enrich_suggests_and_marks_only_what_is_in_the_text(session, book):
 
 def test_references_follow_the_chapter_and_the_current_style(session, book):
     scene = splitting.mark_scene(session, book.mill, 2, 3, "Ключ")
-    refs = service.references(session, book, scene, book.mill)
+    refs = references.references(session, book, scene, book.mill)
     # Лана: main picture and the look for this chapter. Ростан's picture is in another style.
     assert [(r.number, r.entity.name, r.role, r.image.look_label) for r in refs] == [
         (1, "Лана", "main", ""),
@@ -248,7 +250,7 @@ def test_video_prompt_gets_the_state_as_of_the_chapter(session, book):
     look = session.query(Image).filter_by(project_id=book.id, look_label="в платке").one()
     assert chosen == [look.id]
     scene.reference_ids = chosen
-    refs = service.references(session, book, scene, book.mill)
+    refs = references.references(session, book, scene, book.mill)
     assert [(r.number, r.role, r.image.look_label) for r in refs] == [(1, "look", "в платке")]
     assert "at this point: красный платок" in model.context
     assert "серый плащ" not in model.context  # an earlier chapter, replaced by this one
@@ -266,7 +268,7 @@ def test_video_prompt_names_every_picture_that_goes_with_it(session, book):
     model = FakeModel()
     model.video = {"references": [], "prompt": "A woman hands over a key."}
     prompt, chosen = service.video_prompt(session, model, book, scene, "")
-    attached = [r.image.id for r in service.references(session, book, scene, book.mill)]
+    attached = [r.image.id for r in references.references(session, book, scene, book.mill)]
     assert chosen == attached and chosen
     for n in range(1, len(chosen) + 1):
         assert f"reference {n}" in prompt
@@ -317,7 +319,7 @@ def test_a_change_in_the_dialogue_may_take_a_picture_in_or_leave_one_out(session
     assert "Pictures the prompt uses now: 2" in model.context
     assert "Prompt:\nThe figure from reference 2 hands over a key." in model.context
     assert "Change wanted:\nвозьми общий вид Ланы" in model.context
-    base = next(r for r in service.candidates(session, book, scene, book.mill) if r.number == 1)
+    base = next(r for r in references.candidates(session, book, scene, book.mill) if r.number == 1)
     assert (prompt, chosen) == ("The figure from reference 1 smiles.", [base.image.id])
     assert "drop one" in model.system
 
@@ -722,7 +724,7 @@ def test_a_rebuilt_scene_spreads_its_blocks_in_place(session, book):
     later.position = 1
     session.commit()
     splitting.break_down(session, BreakdownModel(), book, first, book.mill)
-    made = service.spread(session, first)
+    made = episodes.spread(session, first)
     assert [s.position for s in made] == [0, 1] and later.position == 2
     session.expire_all()
     assert [s.title for s in first.episode.scenes] == [
@@ -746,7 +748,7 @@ def test_scenes_of_an_episode_never_share_a_title(session, book):
         ]
     }
     splitting.break_down(session, BreakdownModel(same), book, first, book.mill)
-    made = service.spread(session, first)
+    made = episodes.spread(session, first)
     titles = [s.title for s in made]
     assert len(set(titles)) == 2
     assert titles == [
@@ -761,7 +763,7 @@ def test_distinct_titles_number_what_the_words_cannot_tell_apart():
             self.title = title
 
     items = [Item("Ночь"), Item("Ночь"), Item("Утро")]
-    service.distinct_titles([(items[0], "Шторм"), (items[1], "Шторм"), (items[2], "Шторм")])
+    texts.distinct_titles([(items[0], "Шторм"), (items[1], "Шторм"), (items[2], "Шторм")])
     assert [i.title for i in items] == ["Ночь: Шторм (1)", "Ночь: Шторм (2)", "Утро"]
 
 
@@ -919,7 +921,7 @@ def _single(session, book, start, end, title):
         title=title,
         origin="manual",
     )
-    service.own_episode(scene)
+    episodes.own_episode(scene)
     session.add(scene)
     session.commit()
     return scene
@@ -1145,3 +1147,95 @@ def test_the_cost_of_a_video_prompt_is_told_before_it_is_asked(client, session, 
     scene.prompt = "A woman hands over a silver key. " * 40
     session.commit()
     assert client.get(url).json()["input_tokens"] > first["input_tokens"]
+
+
+def test_a_video_prompt_is_written_and_kept_without_the_page(client, session, book, monkeypatch):
+    """LOR-19: the prompt and the lines of the dialogue are saved by the server, whether or
+    not the page that asked is still open; a failure is told with its reason."""
+    made = client.post(
+        f"/api/chapters/{book.mill.id}/scenes", json={"paragraph_from": 2, "paragraph_to": 3}
+    ).json()
+    url = f"/api/scenes/{made['id']}"
+    monkeypatch.setattr("app.api.scenes.TextModel", lambda *a: object())
+    monkeypatch.setattr("app.scenes.prompt_job.TextModel", lambda *a: object())
+
+    def finished():
+        deadline = time.monotonic() + 30
+        while (job := client.get(f"{url}/job").json())["running"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        return job
+
+    def written(own, model, project, scene, words):
+        # Another line said while the model was writing stays in the dialogue.
+        other = session.get(Scene, scene.id)
+        session.refresh(other)
+        service.add_chat(other, [{"role": "user", "kind": "text", "text": "ОК"}])
+        session.commit()
+        return f"A key. {words}", []
+
+    monkeypatch.setattr(service, "video_prompt", written)
+    assert client.get(f"{url}/job").json() is None
+    body = {"note": "Дождь", "said": "Дождь", "reply": "Готово"}
+    started = client.post(f"{url}/prompt", json=body).json()
+    assert (started["kind"], started["detail"]) == ("prompt", "Дождь")
+    assert finished()["error"] == ""
+    scene = client.get(url).json()
+    assert scene["prompt"] == "A key. Дождь"
+    assert [(m["role"], m["kind"], m["text"]) for m in scene["chat"]] == [
+        ("user", "text", "ОК"),
+        ("user", "text", "Дождь"),
+        ("assistant", "prompt", "Готово"),
+    ]
+    assert scene["chat"][-1]["prompt"] == "A key. Дождь"
+
+    def broken(*args):
+        raise RuntimeError("rate limit")
+
+    monkeypatch.setattr(service, "refine_prompt", broken)
+    client.post(f"{url}/prompt/refine", json={"change": "Снег", "said": "Снег", "reply": "x"})
+    assert finished()["error"] == "provider_error: rate limit"
+    assert client.get(url).json()["prompt"] == "A key. Дождь"
+
+
+def test_pictures_chosen_while_the_prompt_is_written_are_kept(client, session, book, monkeypatch):
+    """LOR-19: the author's choice is not overwritten by the model's, and the dialogue says
+    that the prompt no longer fits it."""
+    made = client.post(
+        f"/api/chapters/{book.mill.id}/scenes", json={"paragraph_from": 2, "paragraph_to": 3}
+    ).json()
+    url = f"/api/scenes/{made['id']}"
+    monkeypatch.setattr("app.api.scenes.TextModel", lambda *a: object())
+    monkeypatch.setattr("app.scenes.prompt_job.TextModel", lambda *a: object())
+    asked, gate = threading.Event(), threading.Event()
+
+    def written(*args):
+        asked.set()
+        gate.wait(30)
+        return "A key.", ["by-model"]
+
+    monkeypatch.setattr(service, "video_prompt", written)
+
+    def write(meanwhile=lambda: None):
+        asked.clear()
+        gate.clear()
+        body = {"reply": "Готово", "refs_changed": "Соберите заново"}
+        assert client.post(f"{url}/prompt", json=body).status_code == 200
+        assert asked.wait(30)
+        meanwhile()
+        gate.set()
+        deadline = time.monotonic() + 30
+        while (job := client.get(f"{url}/job").json())["running"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert (job["running"], job["error"]) == (False, "")
+        session.expire_all()
+        scene = session.get(Scene, made["id"])
+        return scene.prompt, scene.reference_ids, [m["text"] for m in scene.chat]
+
+    assert write() == ("A key.", ["by-model"], ["Готово"])
+    picture = client.get(url).json()["references"][0]["image_id"]
+
+    def choose():
+        answer = client.put(f"{url}/references", json={"image_ids": [picture]})
+        assert answer.status_code == 200
+
+    assert write(choose) == ("A key.", [picture], ["Готово", "Готово", "Соберите заново"])

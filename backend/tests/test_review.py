@@ -1,9 +1,21 @@
+import threading
+import time
+
 import pytest
 from sqlalchemy.orm import Session
 
 from app.db import get_engine
-from app.models import Chapter, ChapterExtraction, Entity, EntityFact, Project, text_hash
+from app.models import (
+    Chapter,
+    ChapterExtraction,
+    Entity,
+    EntityFact,
+    Project,
+    ReviewRun,
+    text_hash,
+)
 from app.review import checks, continuity, prompts, service, typography
+from app.review.remarks import Remark
 
 FIRST = "Лана шла по дороге.\n\nУ неё были голубые глаза и красный платок."
 SECOND = "Лана вошла в дом.\n\nЕё карие глаза блестели."
@@ -36,6 +48,15 @@ def book(session):
     session.add(project)
     session.commit()
     return project
+
+
+def finished(client, path):
+    """The job of a page once it has ended."""
+    deadline = time.monotonic() + 30
+    while (job := client.get(path).json())["running"] and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert not job["running"]
+    return job
 
 
 def test_remark_with_unverifiable_quote_is_dropped(book):
@@ -109,7 +130,7 @@ def test_review_api_is_for_writer_projects_only(client, session, book):
 def test_review_api_needs_a_configured_model(client, book):
     answer = client.post(
         f"/api/projects/{book.id}/review",
-        json={"kind": "grammar", "chapter_id": book.chapters[0].id},
+        json={"kind": "grammar", "chapter_ids": [book.chapters[0].id]},
     )
     assert answer.status_code == 409
     assert answer.json()["detail"] == "text_model_not_configured"
@@ -176,10 +197,16 @@ def test_code_checks_run_without_a_model(client, session, book):
     session.commit()
     answer = client.post(
         f"/api/projects/{book.id}/review",
-        json={"kind": "grammar", "chapter_id": book.chapters[0].id, "checks": ["typography_ru"]},
+        json={
+            "kind": "grammar",
+            "chapter_ids": [book.chapters[0].id],
+            "checks": ["typography_ru"],
+        },
     )
     assert answer.status_code == 200
-    remarks = answer.json()["remarks"]
+    job = finished(client, f"/api/projects/{book.id}/review/job")
+    assert job["ai"] is False  # the page does not speak of a slow model
+    remarks = client.get(f"/api/projects/{book.id}/review/runs/{job['result']}").json()["remarks"]
     assert remarks and all(r["fixable"] for r in remarks)
 
 
@@ -312,22 +339,81 @@ def test_missing_character_found_without_a_model(session):
     assert remarks[0].places[0].chapter_title == "Глава 4"
 
 
-def test_review_api_reads_notes_chapter_by_chapter(client, session, book, monkeypatch):
+def test_contradictions_read_notes_chapter_by_chapter(client, session, book, monkeypatch):
+    book.chapters[1].private = True
+    session.commit()
     calls = []
     monkeypatch.setattr(continuity, "read_notes", lambda s, m, p, c: calls.append(c.id) or True)
+    monkeypatch.setattr(service, "check_contradictions", lambda *a: [])
     monkeypatch.setattr("app.api.review.TextModel", lambda *a, **k: object())
-    answer = client.post(
-        f"/api/projects/{book.id}/review",
-        json={"kind": "contradictions", "chapter_id": book.chapters[0].id, "checks": ["timeline"]},
-    )
-    assert answer.status_code == 200 and answer.json()["remarks"] == []
-    assert calls == [book.chapters[0].id]
-    # A chapter with only card items ticked needs no reading at all.
-    answer = client.post(
-        f"/api/projects/{book.id}/review",
-        json={"kind": "contradictions", "chapter_id": book.chapters[0].id, "checks": ["looks"]},
-    )
-    assert answer.status_code == 200 and calls == [book.chapters[0].id]
+    monkeypatch.setattr("app.review.running.TextModel", lambda *a, **k: object())
+    for ticks in (["timeline"], ["looks"]):  # card items alone need no reading at all
+        answer = client.post(
+            f"/api/projects/{book.id}/review", json={"kind": "contradictions", "checks": ticks}
+        )
+        assert answer.status_code == 200
+        assert finished(client, f"/api/projects/{book.id}/review/job")["error"] == ""
+    assert calls == [book.chapters[0].id]  # once, and never the closed chapter
+
+
+# ---- LOR-19: a check goes on without the page ----
+
+
+def test_a_check_goes_on_and_is_kept_when_the_page_is_gone(client, session, book, monkeypatch):
+    """A reloaded page sees the check, its step and its time; the result is in the history."""
+    gate = threading.Event()
+    reply = {"remarks": [{"paragraph": 1, "quote": "красный платок", "problem": "p"}]}
+
+    class Slow(FakeModel):
+        def invoke_json(self, operation, messages, schema):
+            gate.wait(10)
+            return super().invoke_json(operation, messages, schema)
+
+    monkeypatch.setattr("app.api.review.TextModel", lambda *a, **k: object())
+    monkeypatch.setattr("app.review.running.TextModel", lambda *a, **k: Slow(reply))
+    url = f"/api/projects/{book.id}/review"
+    body = {
+        "kind": "grammar",
+        "chapter_ids": [c.id for c in book.chapters],
+        "checks": [c.id for c in checks.offered("ru") if c.kind == "grammar" and c.engine == "ai"],
+    }
+    assert client.get(f"{url}/job").json() is None
+    started = client.post(url, json=body).json()
+    deadline = time.monotonic() + 10
+    while (job := client.get(f"{url}/job").json())["step"] == "" and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert (job["id"], job["running"], job["kind"]) == (started["id"], True, "grammar")
+    assert (job["step"], job["done"], job["total"], job["detail"]) == ("chapter", 0, 2, "Дорога")
+    assert job["seconds"] >= 0
+    assert job["ai"] is True
+    # The same check is not started twice over.
+    again = client.post(url, json=body)
+    assert (again.status_code, again.json()["detail"]) == (409, "job_running")
+
+    # A chapter closed for AI while the check goes on is not read.
+    session.get(Chapter, book.chapters[1].id).private = True
+    session.commit()
+    gate.set()
+    job = finished(client, f"{url}/job")
+    (kept,) = client.get(f"{url}/runs").json()
+    assert (kept["id"], kept["count"]) == (job["result"], 1)
+    assert kept["chapter_ids"] == [book.chapters[0].id]
+
+
+def test_a_failed_check_says_why_and_can_be_started_again(client, book, monkeypatch):
+    class Broken:
+        def invoke_json(self, *args):
+            raise RuntimeError("rate limit")
+
+    monkeypatch.setattr("app.api.review.TextModel", lambda *a, **k: object())
+    monkeypatch.setattr("app.review.running.TextModel", lambda *a, **k: Broken())
+    url = f"/api/projects/{book.id}/review"
+    body = {"kind": "editorial", "chapter_ids": [book.chapters[0].id]}
+    for _ in range(2):
+        assert client.post(url, json=body).status_code == 200
+        job = finished(client, f"{url}/job")
+        assert (job["error"], job["result"]) == ("provider_error: rate limit", "")
+    assert client.get(f"{url}/runs").json() == []
 
 
 # ---- beta reader ----
@@ -350,18 +436,21 @@ def test_beta_review_is_kept_with_the_chapter(client, session, book, monkeypatch
     session.commit()
     fake = FakeTextModel("## Что понравилось\n**Платок** запомнился.")
     monkeypatch.setattr("app.api.review.TextModel", lambda *a, **k: fake)
+    monkeypatch.setattr("app.review.running.TextModel", lambda *a, **k: fake)
     chapter = book.chapters[1]
     answer = client.post(
         f"/api/projects/{book.id}/beta",
         json={
-            "chapter_id": chapter.id,
+            "chapter_ids": [chapter.id],
             "reader": "critic",
             "tone": "honest",
             "asks": ["liked", "x"],
         },
     )
     assert answer.status_code == 200
-    data = answer.json()
+    job = finished(client, f"/api/projects/{book.id}/beta/job")
+    (data,) = client.get(f"/api/projects/{book.id}/beta").json()
+    assert data["id"] == job["result"]
     assert data["text"] == "Что понравилось\nПлаток запомнился."  # Markdown stripped
     assert data["asks"] == ["liked"] and data["reader"] == "critic" and not data["outdated"]
     system, human = fake.messages[0]
@@ -380,28 +469,28 @@ def test_beta_review_is_kept_with_the_chapter(client, session, book, monkeypatch
 
 
 def test_several_chapters_get_one_review_of_the_whole_book(client, session, book, monkeypatch):
-    fake = FakeTextModel("Заметки: платок, дорога.")
-    monkeypatch.setattr("app.api.review.TextModel", lambda *a, **k: fake)
-    ids = [c.id for c in book.chapters]
-    notes = []
-    for chapter_id in ids:  # one request per chapter: private notes, nothing is kept
-        answer = client.post(
-            f"/api/projects/{book.id}/beta/notes",
-            json={"chapter_id": chapter_id, "reader": "fan"},
-        )
-        assert answer.status_code == 200
-        notes.append(answer.json()["notes"])
-    assert client.get(f"/api/projects/{book.id}/beta").json() == []
+    class Reader(FakeTextModel):
+        def invoke(self, operation, messages):
+            super().invoke(operation, messages)
+            whole = "whole read" in messages[0].content
+            return "## Общее впечатление\nВ главе 2 платок сработал." if whole else self.reply
 
-    fake.reply = "## Общее впечатление\nВ главе 2 платок сработал."
+    fake = Reader("Заметки: платок, дорога.")
+    monkeypatch.setattr("app.api.review.TextModel", lambda *a, **k: fake)
+    monkeypatch.setattr("app.review.running.TextModel", lambda *a, **k: fake)
+    ids = [c.id for c in book.chapters]
     answer = client.post(
-        f"/api/projects/{book.id}/beta/book",
-        json={"chapter_ids": ids, "notes": notes, "reader": "fan", "tone": "soft"},
+        f"/api/projects/{book.id}/beta",
+        json={"chapter_ids": ids, "reader": "fan", "tone": "soft"},
     )
     assert answer.status_code == 200
-    data = answer.json()
+    job = finished(client, f"/api/projects/{book.id}/beta/job")
+    assert (job["error"], job["step"], job["done"], job["total"]) == ("", "writing", 2, 3)
+    (data,) = client.get(f"/api/projects/{book.id}/beta").json()
     assert data["text"] == "Общее впечатление\nВ главе 2 платок сработал."
     assert data["chapter_id"] == "" and data["chapter_ids"] == ids and not data["outdated"]
+    # Private notes on each chapter, then the review from them.
+    assert len(fake.messages) == 3
     system, human = fake.messages[-1]
     assert "whole" in system.content and "Дорога" in human.content and "Дом" in human.content
     assert human.content.count("Заметки: платок") == 2
@@ -411,11 +500,32 @@ def test_several_chapters_get_one_review_of_the_whole_book(client, session, book
     session.commit()
     listed = client.get(f"/api/projects/{book.id}/beta").json()
     assert [(r["id"], r["outdated"]) for r in listed] == [(data["id"], True)]
-    bad = client.post(
-        f"/api/projects/{book.id}/beta/book",
-        json={"chapter_ids": ids, "notes": notes[:1]},
-    )
-    assert bad.status_code == 422
+
+
+def test_a_chapter_changed_while_the_next_is_read_makes_the_review_outdated(
+    client, book, monkeypatch
+):
+    """LOR-19: the review is of the texts read, not of those there are at its end."""
+    first = book.chapters[0].id
+
+    class Reader(FakeTextModel):
+        def invoke(self, operation, messages):
+            super().invoke(operation, messages)
+            if len(self.messages) == 2:  # the second chapter is being read
+                with Session(get_engine()) as author:
+                    chapter = author.get(Chapter, first)
+                    chapter.text += "\n\nНовое."
+                    chapter.content_hash = text_hash(chapter.text)
+                    author.commit()
+            return self.reply
+
+    fake = Reader("Заметки.")
+    monkeypatch.setattr("app.api.review.TextModel", lambda *a, **k: fake)
+    monkeypatch.setattr("app.review.running.TextModel", lambda *a, **k: fake)
+    url = f"/api/projects/{book.id}/beta"
+    client.post(url, json={"chapter_ids": [c.id for c in book.chapters]})
+    assert finished(client, f"{url}/job")["error"] == ""
+    assert [r["outdated"] for r in client.get(url).json()] == [True]
 
 
 # ---------------------------------------------------------------- numbers by chapter
@@ -475,7 +585,7 @@ def test_stats_of_an_empty_chapter_are_zero():
 # ---------------------------------------------------------------- kept check results
 
 
-def test_check_results_are_kept_and_can_be_reopened(client, book):
+def test_check_results_are_kept_and_can_be_reopened(client, session, book):
     first, second = (c.id for c in book.chapters)
     remark = {
         "category": "typography",
@@ -484,21 +594,17 @@ def test_check_results_are_kept_and_can_be_reopened(client, book):
         "fixable": True,
     }
     base = f"/api/projects/{book.id}/review/runs"
-    saved = client.post(
-        base,
-        json={
-            "kind": "grammar",
-            "chapter_ids": [first, second],
-            "checks": ["typography_ru"],
-            "remarks": [remark],
-        },
+    kept = ReviewRun(
+        project_id=book.id,
+        kind="grammar",
+        chapter_ids=[first, second],
+        checks=["typography_ru"],
+        remarks=[Remark(**remark).model_dump()],
     )
-    assert saved.status_code == 200
-    run = saved.json()
+    session.add_all([kept, ReviewRun(project_id=book.id, kind="editorial", chapter_ids=[first])])
+    session.commit()
+    run = client.get(f"{base}/{kept.id}").json()
     assert run["remarks"][0]["problem"] == "Прямые кавычки" and run["created_at"]
-    client.post(
-        base, json={"kind": "editorial", "chapter_ids": [first], "checks": [], "remarks": []}
-    )
 
     listed = client.get(base, params={"kind": "grammar"}).json()
     assert [(r["id"], r["count"], r["chapter_ids"]) for r in listed] == [

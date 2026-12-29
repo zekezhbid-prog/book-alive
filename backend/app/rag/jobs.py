@@ -10,6 +10,7 @@ loses answers in progress; the question then is simply not in the history.
 import logging
 import queue
 import threading
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
@@ -30,6 +31,11 @@ class Job:
     status: Status | None = None
     # Status, then Reply or an exception, then END: read by the request that started it.
     events: queue.Queue = field(default_factory=queue.Queue)
+    started: float = field(default_factory=time.monotonic)
+
+    @property
+    def seconds(self) -> int:
+        return int(time.monotonic() - self.started)
 
 
 class Busy(RuntimeError):

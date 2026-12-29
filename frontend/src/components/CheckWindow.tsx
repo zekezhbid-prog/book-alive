@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import type { JobState } from '../api'
 import { useI18n } from '../i18n'
 import { CloseIcon } from './icons'
+import Elapsed from './Elapsed'
 import { FoldMark } from './FoldHead'
 import IconButton from './IconButton'
 import Overlay from './Overlay'
@@ -51,7 +53,8 @@ export function PastList({ title, count, children }: { title: string; count: num
 }
 
 /** What is being checked now, with a bar that keeps moving on a long step. */
-export function CheckProgress({ text, done, total }: { text: string; done: number; total: number }) {
+export function CheckProgress({ text, job }: { text: string; job: JobState }) {
+  const { done, total } = job
   const percent = total > 0 ? (100 * done) / total : 0
   return (
     <div className="notice stack">
@@ -59,6 +62,7 @@ export function CheckProgress({ text, done, total }: { text: string; done: numbe
       <div className="live-progress" role="progressbar" aria-valuenow={Math.round(percent)} aria-valuemax={100}>
         <div className="live-progress-fill" style={{ width: `${Math.max(4, percent)}%` }} />
       </div>
+      <Elapsed key={job.id} seconds={job.seconds} ai={job.ai} />
     </div>
   )
 }

@@ -11,7 +11,7 @@ interface Props {
 }
 
 /** The account button in the top right corner: my projects, the open book's usage, the
- * settings and signing out. */
+ * settings, the guide and signing out. */
 export default function AccountMenu({ accounts, email, onLogout }: Props) {
   const { t } = useI18n()
   const { pathname } = useLocation()
@@ -54,6 +54,7 @@ export default function AccountMenu({ accounts, email, onLogout }: Props) {
           {projectId && <Link replace={overWindow} to={`/projects/${projectId}/usage`}>{t('tabs.usage')}</Link>}
           {/* From inside a project the settings also show its name, to edit in place. */}
           <Link replace={overWindow} to={projectId ? `/settings?project=${projectId}` : '/settings'}>{t('app.settings')}</Link>
+          <Link replace={overWindow} to="/about">{t('nav.guide')}</Link>
           {accounts && <button onClick={onLogout}>{t('login.logout')}</button>}
         </nav>
       )}

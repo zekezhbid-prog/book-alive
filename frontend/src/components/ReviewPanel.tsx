@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   api,
+  ApiError,
+  type JobState,
   type Project,
-  type Remark,
   type ReviewCheck,
   type ReviewChecks,
   type ReviewKind,
@@ -13,6 +14,7 @@ import {
 import { askDelete } from '../dialogs'
 import { errorText, useI18n, type MessageKey } from '../i18n'
 import { savesSettled } from '../saveQueue'
+import { useJob } from '../useJob'
 import BetaReader from './BetaReader'
 import ChapterStats from './ChapterStats'
 import CheckWindow, { CheckProgress, PastList, useWhen } from './CheckWindow'
@@ -66,14 +68,6 @@ function saveTicks(projectId: string, kind: ReviewKind, ticks: Set<string>) {
   }
 }
 
-/** A check under way: it goes on when its window is closed, and the window shows it again. */
-interface Job {
-  kind: ReviewKind
-  text: string
-  done: number
-  total: number
-}
-
 /** Manuscript checks for the writer: a column of buttons, each opening its own window.
  * Only "Fix all" changes the book, and only typesetting. */
 export default function ReviewPanel({ project, chapterId, onClose, onChanged }: Props) {
@@ -81,7 +75,6 @@ export default function ReviewPanel({ project, chapterId, onClose, onChanged }: 
   const navigate = useNavigate()
   const [offer, setOffer] = useState<ReviewChecks | null>(null)
   const [open, setOpen] = useState<ReviewKind | null>(null)
-  const [job, setJob] = useState<Job | null>(null)
   // The result each window shows; none means the window offers a new check.
   const [shown, setShown] = useState<Partial<Record<ReviewKind, ReviewRun>>>({})
   const [errors, setErrors] = useState<Partial<Record<ReviewKind, string>>>({})
@@ -107,39 +100,33 @@ export default function ReviewPanel({ project, chapterId, onClose, onChanged }: 
       return next
     })
 
-  const run = async (kind: ReviewKind, chapterIds: string[], ticks: string[]) => {
-    setErrors((all) => ({ ...all, [kind]: '' }))
-    try {
-      // The server checks one chapter at a time; contradictions look at the whole book.
-      const found: Remark[] = []
-      if (kind === 'contradictions') {
-        // Text items first take notes from every chapter, one request each (unchanged
-        // chapters answer at once from what was read before), then the book is compared.
-        const all = offer?.checks.some((c) => c.reads_text && ticks.includes(c.id)) ? openChapters(project).map((c) => c.id) : []
-        for (const [n, id] of all.entries()) {
-          setJob({ kind, text: t('review.reading', { done: n, n: all.length }), done: n, total: all.length + 1 })
-          await api.review(project.id, kind, id, ticks)
-        }
-        setJob({ kind, text: t('review.comparing'), done: all.length, total: all.length + 1 })
-        found.push(...(await api.review(project.id, kind, '', ticks)).remarks)
-      } else {
-        for (const [n, id] of chapterIds.entries()) {
-          const title = project.chapters.find((c) => c.id === id)?.title || t('book.untitled')
-          setJob({ kind, text: t('review.running.chapter', { done: n + 1, n: chapterIds.length, title }), done: n, total: chapterIds.length })
-          found.push(...(await api.review(project.id, kind, id, ticks)).remarks)
-        }
-      }
-      const kept = await api.keepReviewRun(project.id, {
-        kind,
-        chapter_ids: kind === 'contradictions' ? [] : chapterIds,
-        checks: ticks,
-        remarks: found,
-      })
-      show(kind, kept)
-    } catch (e) {
-      setErrors((all) => ({ ...all, [kind]: errorText(t, e) }))
-    }
-    setJob(null)
+  const failed = (kind: ReviewKind, text: string) => setErrors((all) => ({ ...all, [kind]: text }))
+  // The check goes on by itself on the server: closing its window, the panel or the page does
+  // not stop it, and the panel opened again shows how far it is (LOR-19).
+  const running = useRef<ReviewKind | null>(null)
+  const [job, follow] = useJob(
+    project.id,
+    () => api.reviewJob(project.id),
+    (ended) => {
+      const kind = (ended?.kind as ReviewKind | undefined) ?? running.current
+      if (!kind) return
+      const error = ended ? ended.error : 'job_lost'
+      if (error) return failed(kind, errorText(t, new ApiError(502, error)))
+      if (ended) api.reviewRun(project.id, ended.result).then((kept) => show(kind, kept), (e) => failed(kind, errorText(t, e)))
+    },
+  )
+  useEffect(() => {
+    if (job) running.current = job.kind as ReviewKind
+  }, [job])
+  const run = (kind: ReviewKind, chapterIds: string[], ticks: string[]) => {
+    failed(kind, '')
+    return api.startReview(project.id, kind, chapterIds, ticks).then(follow, (e) => failed(kind, errorText(t, e)))
+  }
+  const progress = (now: JobState) => {
+    if (now.step === 'notes') return t('review.reading', { done: now.done, n: now.total - 1 })
+    if (now.step === 'compare') return t('review.comparing')
+    if (now.step !== 'chapter') return t('review.running')
+    return t('review.running.chapter', { done: now.done + 1, n: now.total, title: now.detail || t('book.untitled') })
   }
 
   const busy = job !== null || betaBusy
@@ -170,7 +157,7 @@ export default function ReviewPanel({ project, chapterId, onClose, onChanged }: 
           onClose={() => (shown[open] && job?.kind !== open ? show(open, null) : setOpen(null))}
         >
           {job?.kind === open ? (
-            <CheckProgress text={job.text} done={job.done} total={job.total} />
+            <CheckProgress text={progress(job)} job={job} />
           ) : (
             <>
               {errors[open] && <p className="error">{errors[open]}</p>}

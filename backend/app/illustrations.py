@@ -18,7 +18,7 @@ from app.llm.calls import TextModel
 from app.models import KIND_CHARACTER, Entity, Illustration, Image, Project
 from app.names import mentions, norm
 from app.rag.index import index_project, search
-from app.scenes.service import is_heading, paragraphs_of
+from app.scenes.texts import is_heading, paragraphs_of
 
 PLAN_SYSTEM = """You help an author make an illustration of their book. You get the \
 conversation so far, passages of the book found for the request and the cards of those \

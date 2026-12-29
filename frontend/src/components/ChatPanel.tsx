@@ -10,6 +10,7 @@ import {
   type ChatThread,
   type Citation,
 } from '../api'
+import { duration, useElapsed } from '../elapsed'
 import { errorText, useI18n } from '../i18n'
 import { askDelete } from '../dialogs'
 import AiNotice, { useTextModelReady } from './AiNotice'
@@ -74,6 +75,8 @@ export default function ChatPanel({ projectId, chapters, chapterId, canSuggest, 
   // the page and came back. Shown with the agent's step until the answer is saved.
   const [resumed, setResumed] = useState('')
   const sending = useRef(false)
+  // How long that question has been answered already, by the server.
+  const [since, setSince] = useState(0)
   // Under an answer: names it was asked about that have no card (only for this visit).
   const [missingCards, setMissingCards] = useState<Record<string, string[]>>({})
   const thread = threads.find((th) => th.id === threadId) ?? null
@@ -118,6 +121,7 @@ export default function ChatPanel({ projectId, chapters, chapterId, canSuggest, 
       setResumed(pending)
       if (pending) {
         setStatus(info.status)
+        setSince(info.seconds)
         timer = window.setTimeout(() => load().catch(() => {}), 2000)
       } else if (!sending.current) {
         setStatus(null)
@@ -157,6 +161,7 @@ export default function ChatPanel({ projectId, chapters, chapterId, canSuggest, 
     if (!text || waiting) return
     asked.current = true
     sending.current = true
+    setSince(0)
     setWaiting(true)
     setError('')
     try {
@@ -181,7 +186,9 @@ export default function ChatPanel({ projectId, chapters, chapterId, canSuggest, 
     }
   }
   const suggest = async () => {
-    if (waiting) return
+    if (waiting || resumed) return
+    sending.current = true
+    setSince(0)
     setWaiting(true)
     setError('')
     try {
@@ -190,6 +197,7 @@ export default function ChatPanel({ projectId, chapters, chapterId, canSuggest, 
     } catch (e) {
       setError(chatError(e))
     } finally {
+      sending.current = false
       setWaiting(false)
     }
   }
@@ -314,13 +322,13 @@ export default function ChatPanel({ projectId, chapters, chapterId, canSuggest, 
           </div>
         ))}
         {resumed && !waiting && <div className="bubble user">{resumed}</div>}
-        {(waiting || resumed) && <Waiting status={status} />}
+        {(waiting || resumed) && <Waiting status={status} since={since} />}
         <div ref={end} />
       </div>
       <AiNotice ready={aiReady} />
       {error && <p className="error small">{error}</p>}
       {canSuggest && (
-        <button className="btn small" disabled={waiting || !chapterId} onClick={suggest}>
+        <button className="btn small" disabled={waiting || !!resumed || !chapterId} onClick={suggest}>
           {t('chat.suggest')}
         </button>
       )}
@@ -464,15 +472,10 @@ function CardHint({ projectId, names }: { projectId: string; names: string[] }) 
   )
 }
 
-/** The agent's current step and the seconds since the question was sent. */
-function Waiting({ status }: { status: ChatStatus | null }) {
+/** The agent's current step and the time since the question was asked. */
+function Waiting({ status, since }: { status: ChatStatus | null; since: number }) {
   const { t } = useI18n()
-  const [seconds, setSeconds] = useState(0)
-  useEffect(() => {
-    const started = Date.now()
-    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000)
-    return () => clearInterval(timer)
-  }, [])
+  const seconds = useElapsed(since)
   const text = status
     ? t(`chat.status.${status.code}`, { detail: status.detail })
     : t('chat.waiting')
@@ -487,7 +490,7 @@ function Waiting({ status }: { status: ChatStatus | null }) {
           <span>.</span>
         </span>
       </span>
-      {seconds > 0 && <span className="small">{t('chat.status.seconds', { n: seconds })}</span>}
+      {seconds > 0 && <span className="small">{duration(seconds, t)}</span>}
     </div>
   )
 }

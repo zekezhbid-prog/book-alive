@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
-import { api, type BetaReview, type Project } from '../api'
+import { useCallback, useEffect, useState } from 'react'
+import { api, ApiError, type BetaReview, type Project } from '../api'
 import { askDelete } from '../dialogs'
 import { errorText, useI18n, type MessageKey } from '../i18n'
+import { useJob } from '../useJob'
 import CheckWindow, { CheckProgress, PastList, useWhen } from './CheckWindow'
 import { AiMark, TrashIcon } from './icons'
 import EstimateNotice, { useEstimate } from './EstimateNotice'
@@ -64,53 +65,43 @@ interface Props {
   onOpenPlace: (chapterId: string) => void
 }
 
-interface Job {
-  done: number
-  total: number
-  /** The notes are read: the review of the whole read is being written. */
-  writing?: boolean
-}
-
 /** A living review of chapters, as from a reader the author knows. The button opens a
  * window: the choice, the progress and the reviews stay in it; reviews are kept. */
 export default function BetaReader({ project, chapterId, busy, onBusy, onOpenPlace }: Props) {
   const { t } = useI18n()
   const [reviews, setReviews] = useState<BetaReview[]>([])
   const [open, setOpen] = useState(false)
-  const [job, setJob] = useState<Job | null>(null)
   // The reviews the window shows; none means the window offers a new review.
   const [shown, setShown] = useState<BetaReview[] | null>(null)
   const [error, setError] = useState('')
 
+  const load = useCallback(() => api.betaReviews(project.id), [project.id])
   useEffect(() => {
-    api.betaReviews(project.id).then(setReviews, (e) => setError(errorText(t, e)))
-  }, [project.id, t])
+    load().then(setReviews, (e) => setError(errorText(t, e)))
+  }, [load, t])
 
+  // Written on the server by itself, as a check is (LOR-19).
+  const [job, follow] = useJob(
+    project.id,
+    () => api.betaJob(project.id),
+    (ended) => {
+      const error = ended ? ended.error : 'job_lost'
+      if (error) return setError(errorText(t, new ApiError(502, error)))
+      load().then(
+        (list) => {
+          setReviews(list)
+          setShown(list.filter((r) => r.id === ended?.result))
+        },
+        (e) => setError(errorText(t, e)),
+      )
+    },
+  )
+  const writing = job !== null
+  useEffect(() => onBusy(writing), [writing, onBusy])
   const run = async (chapterIds: string[], choice: Choice) => {
     setError('')
-    onBusy(true)
-    const made: BetaReview[] = []
-    try {
-      if (chapterIds.length === 1) {
-        setJob({ done: 0, total: 1 })
-        made.push(await api.betaReview(project.id, chapterIds[0], choice))
-      } else {
-        // Several chapters get one review: notes chapter by chapter, then the review itself.
-        const notes: string[] = []
-        for (const [n, id] of chapterIds.entries()) {
-          setJob({ done: n, total: chapterIds.length + 1 })
-          notes.push((await api.betaNotes(project.id, id, choice.reader)).notes)
-        }
-        setJob({ done: chapterIds.length, total: chapterIds.length + 1, writing: true })
-        made.push(await api.betaBookReview(project.id, chapterIds, notes, choice))
-      }
-      setReviews((list) => [...made, ...list])
-    } catch (e) {
-      setError(errorText(t, e))
-    }
-    setShown(made.length ? made : null)
-    setJob(null)
-    onBusy(false)
+    setShown(null)
+    await api.startBeta(project.id, chapterIds, choice).then(follow, (e) => setError(errorText(t, e)))
   }
   const remove = async (review: BetaReview) => {
     if (!(await askDelete(t('beta.delete.confirm')))) return
@@ -136,12 +127,11 @@ export default function BetaReader({ project, chapterId, busy, onBusy, onOpenPla
           {job ? (
             <CheckProgress
               text={
-                job.writing
+                job.step === 'writing'
                   ? t('beta.writing')
                   : t('beta.reading', { done: job.done + 1, n: job.total > 1 ? job.total - 1 : 1 })
               }
-              done={job.done}
-              total={job.total}
+              job={job}
             />
           ) : (
             <>

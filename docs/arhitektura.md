@@ -1,5 +1,5 @@
 # Архитектура: Lorebook
-Обновлено 25.12.2026. Последняя проверка: 24.12.2026, коммит f8655de
+Обновлено 29.12.2026. Последняя проверка: 24.12.2026, коммит f8655de
 (`docs/arhitektura-proverka-24122026.md`). Общие правила поведения - в `CLAUDE.md`, здесь не повторяются.
 
 ## Что делает проект
@@ -11,18 +11,19 @@
 
 | Модуль | Где | Что делает | Вход (контракт) | Данные, которыми владеет |
 |---|---|---|---|---|
-| Веб | `api/`, `main.py`, `frontend.py`, `image_output.py`, `lookups.py`, `slowlog.py` | разбор запроса, ответ, коды ошибок, поиск проекта и главы с 404; журнал медленных запросов с состоянием пула | REST `/api` | Project, Illustration, ReviewRun |
+| Веб | `api/`, `main.py`, `frontend.py`, `image_output.py`, `lookups.py`, `slowlog.py` | разбор запроса, ответ, коды ошибок, поиск проекта и главы с 404; журнал медленных запросов с состоянием пула | REST `/api` | Project, Illustration |
 | Голос | `voice.py`, `api/voice.py` | речь → текст локальной моделью Whisper | `transcribe` | файлы модели в `data/whisper` |
 | Вход в аккаунт | `auth.py`, `mail.py` | регистрация, сброс пароля, доступ | проверка на каждом запросе | User, PasswordReset |
 | Импорт | `importing/` | файл → главы, без ИИ | `chapters`, `extract`, `private`; внутри `headings` (правила заголовков), `unwrap` (склейка обрезанных строк), `personal` (поиск личных данных, до склейки) | - |
 | Версии книги | `services/versions.py` | коммиты и откат всей книги | функции модуля | ChapterRevision, BookVersion, VersionChapter |
 | Анализ | `analysis/` | поиск персонажей и мест, запуск и остановка поиска, что прочитано и устарело; пустая карточка, перенос карточки файлом и в другой раздел | `runner` (`launch`, `latest`, `cancel`), `entities`, `card`, `card_rules`, `card_file`, `status` | Entity, EntityFact, ChapterExtraction, AnalysisRun |
-| Сцены | `scenes/` | сцены и их порядок, эпизоды, видеопромпты, первый кадр, архив | `service` (`draw_frame`, `scenes_in_order`), `splitting`, `export`, `archive` | Scene, Episode, SceneSplit |
-| Проверки | `review/` | проверки текста, бета-читатель, статистика, типографика | `service`, `beta`, `continuity`, `stats`, `typography` | BetaReview |
+| Сцены | `scenes/` | сцены и их порядок, эпизоды, видеопромпты, первый кадр, архив | `service` (промпт видео, `draw_frame`, `scenes_in_order`), `prompt_job` (промпт в фоне), `episodes`, `references`, `texts` (текст сцен, ни от кого в `scenes` не зависит), `splitting`, `export`, `archive` | Scene, Episode, SceneSplit |
+| Проверки | `review/` | проверки текста, бета-читатель, статистика, типографика | `running` (проверка и отзыв в фоне), `service`, `beta`, `continuity`, `stats`, `typography` | BetaReview, ReviewRun |
 | Чат | `rag/` | локальные эмбеддинги, индекс, поиск, агент LangGraph, ответы с цитатами | `index`, `chat`, `jobs` | Chunk, ChatThread, ChatMessage |
 | Картинки | `images/`, `illustrations.py` | стиль, ракурсы, промпты, генерация, проверка стиля, разбор референсов, выбор ракурса и опорных картинок для рисунка, рисование и перерисовка картинки карточки | `generate`, `prompts`, `styles`, `store`, `angles`, `drawing` (`plan`, `draw`, `redraw`) | Image и файлы картинок |
 | Модели ИИ | `llm/` | создание моделей, вызовы, расход, модель на задачу, параллельные пакеты | `registry`, `calls.TextModel`, `calls.Estimate`, `calls.record_usage`, `prefs`, `parallel`, `usage.report` (страница расхода, маршрут `api/usage.py`), `usage.picture_estimate` | UsageEvent |
 | Основа | `models.py`, `db.py`, `config.py`, `crypto.py` | таблицы, сессии, настройки, ключи | - | Connection, AppSetting (пишут `api/connections`, `llm/provision`) |
+| Фоновые работы | `jobs.py` | долгая работа по кнопке отдельно от запроса: ход, время, итог или причина ошибки | `start`, `state`, `Job`, `JobState` | - (память процесса) |
 | Имена | `names.py` | сравнение имён (`norm`), поиск имени в тексте с любым окончанием (`mentions`), основа слова имени без окончания (`word_stem`); нужен анализу, сценам, рисункам и чату, сам ни от кого не зависит | `norm`, `stem`, `mentions`, `word_stem` | - |
 | Фронт | `frontend/src/` | интерфейс | `api.ts` - единственный клиент сервера, `i18n.tsx` - все строки | - |
 
@@ -48,8 +49,9 @@
 ## Как приложение работает при запуске
 - Один процесс: `uvicorn` без `--workers` (`Dockerfile`), один контейнер. Фоновая работа -
   потоки этого же процесса: поиск карточек (`analysis/runner`), ответы чата (`rag/jobs`),
+  проверки, отзывы и промпты видео (`jobs`),
   сторож медленных запросов (`slowlog`). Часть состояния живёт только в памяти процесса:
-  идущие ответы чата (`rag/jobs._jobs`), счётчики неудачных входов (`auth._failures`).
+  идущие ответы чата (`rag/jobs._jobs`), фоновые работы (`jobs._jobs`), счётчики неудачных входов (`auth._failures`).
   Второй процесс или вторая копия контейнера их не увидит: перед масштабированием это
   нужно перенести в базу.
 - Пул соединений к базе: на хостинге (`DB_SCHEMA` задан) - `DB_POOL_SIZE` соединений
@@ -67,7 +69,7 @@
 
 ## Известные отступления
 Найдены 10.12.2026, чинить позже (номера - из отчёта проверки).
-2. `scenes/service.py` - несколько разных дел. План: разделить переносом, по куску (12.12.2026 вынесены архив в `archive.py` и разбиение на сцены и подсцены в `splitting.py`).
+2. `scenes/service.py` - несколько разных дел. План: разделить переносом, по куску (12.12.2026 вынесены архив в `archive.py` и разбиение на сцены и подсцены в `splitting.py`; 29.12.2026 — эпизоды в `episodes.py`, референсы в `references.py`, текст сцен в `texts.py`, LOR-6, LOR-7). Осталась часть 5: видеопромпты и длительность (LOR-8).
 3. Внутренние имена соседних файлов (`scenes/export`, `rag/chat`, `analysis/deep`) убраны 25.12.2026: эти функции стали открытыми (LOR-9). Петля пакетов `analysis ↔ scenes` убрана 24.12.2026: `norm` и `mentions` в общем `names.py` (LOR-9). Одинаковое правило обрезки окончания у карточек и чата теперь одно - `names.word_stem` (25.12.2026, LOR-9). Свои правила остались в `rag/index._stems` (слова запроса от 4 букв) и `analysis/deep._stems` (по списку окончаний): они подобраны под своё место, объединять только с тестами на каждое.
 4. Большие `Entities.tsx`, `Scenes.tsx`, `ReferenceChat.tsx`. 25.12.2026 окна поиска карточек и разбиения на сцены вынесены в `components/RunDialog.tsx` и `SplitDialog.tsx` (LOR-71); 25.12.2026 части окна референсов (готовые виды, текущий промпт, ответы окна на каждом шаге, полоса правки картинки) вынесены в `components/RefChatParts.tsx`, постоянные и `hiddenLine` - в `refViews.ts`; в `ReferenceChat.tsx` (1011 → 836 строк) осталось состояние и шаги диалога (LOR-72).
 5. Типы API пишутся вручную в `api.ts`; с 25.12.2026 `tests/test_api_types.py` сверяет их поля со схемами OpenAPI сервера (LOR-11).

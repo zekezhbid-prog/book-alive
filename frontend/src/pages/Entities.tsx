@@ -13,6 +13,7 @@ import {
 } from '../api'
 import { AddCardDialog } from '../components/AddCardDialog'
 import CardGrid, { type Tile } from '../components/CardGrid'
+import Elapsed from '../components/Elapsed'
 import FoldHead from '../components/FoldHead'
 import Gallery from '../components/Gallery'
 import { ImproveDialog } from '../components/ImproveDialog'
@@ -28,8 +29,8 @@ import {
   PencilIcon,
   RefreshIcon,
   TrashIcon,
-  QuestionIcon,
 } from '../components/icons'
+import { duration } from '../elapsed'
 import { errorText, useI18n, type MessageKey, type Translate } from '../i18n'
 import { useView } from '../view'
 import { useCardClose } from '../spots'
@@ -221,6 +222,7 @@ export default function Entities({ kind }: { kind: EntityKind }) {
                 >
                   <div className="live-progress-fill" style={{ width: `${Math.max(4, runPercent(run))}%` }} />
                 </div>
+                <Elapsed key={run.id} seconds={run.seconds} />
               </div>
             )}
             {staleChapters.length > 0 && !running && (
@@ -244,7 +246,7 @@ export default function Entities({ kind }: { kind: EntityKind }) {
                     {run.entity_id
                       ? t('rebuild.done', { name: run.entity_name })
                       : t('run.done', { total: run.total, cards: list?.length ?? 0 })}
-                    {run.seconds != null && ` ${t('run.took', { time: duration(run.seconds, t) })}`}
+                    {` ${t('run.took', { time: duration(run.seconds, t) })}`}
                   </span>
                   {/* What the reconciliation did, so a merge is never invisible. */}
                   {!run.entity_id && <span className="muted">
@@ -273,7 +275,7 @@ export default function Entities({ kind }: { kind: EntityKind }) {
                 {run.entity_id
                   ? t('rebuild.cancelled', { name: run.entity_name })
                   : t('run.cancelled', { done: run.done, total: run.total })}
-                {run.seconds != null && ` ${t('run.took', { time: duration(run.seconds, t) })}`}
+                {` ${t('run.took', { time: duration(run.seconds, t) })}`}
               </p>
             )}
             <AiNotice ready={aiReady} />
@@ -464,15 +466,16 @@ function Card({ onClose, onDelete, onRebuild, onUncertain, entity, projectId, on
       <div className="stack">
         <div className="row card-head">
           <h1 className="entity-name grow">{entity.name}</h1>
-          <IconButton
-            label={t(entity.uncertain ? 'entities.confirm' : 'entities.doubt')}
-            className="uncertain-toggle"
+          {/* Words, not a "?": that sign means help everywhere else (LOR-52). */}
+          <button
+            type="button"
+            className="btn ghost uncertain-toggle"
+            title={t(entity.uncertain ? 'entities.confirm' : 'entities.doubt')}
             aria-pressed={Boolean(entity.uncertain)}
             onClick={() => onUncertain(!entity.uncertain)}
           >
-            {/* On: the whole button is gold (item 166), the mark itself stays a plain one. */}
-            <QuestionIcon />
-          </IconButton>
+            {t('entities.unsure')}
+          </button>
           <IconButton
             label={t('improve.button')}
             title={t(onRebuild ? 'improve.button' : 'improve.busy')}
@@ -706,16 +709,6 @@ function EditableText({
       )}
     </div>
   )
-}
-
-/** "1 ч 5 мин", "12 мин 30 с", "40 с". */
-function duration(seconds: number, t: Translate): string {
-  const h = Math.floor(seconds / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  const s = seconds % 60
-  if (h) return t('time.hm', { h, m })
-  if (m) return t('time.ms', { m, s })
-  return t('time.s', { s })
 }
 
 // After the chapters the run still has its final steps; the bar keeps a part for them,

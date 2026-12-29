@@ -13,15 +13,14 @@ from sqlalchemy.orm import Session
 from app.llm.calls import ModelNotConfigured, TextModel, estimate_tokens
 from app.models import Chapter, Entity, Project, Scene, SceneSplit, now
 from app.names import mentions
-from app.scenes.service import (
+from app.scenes.episodes import own_episode, spread
+from app.scenes.texts import (
     distinct_titles,
     entities_in,
     is_heading,
-    own_episode,
     paragraphs_of,
     project_title,
     set_subscenes,
-    spread,
     story_text,
 )
 

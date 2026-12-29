@@ -331,6 +331,32 @@ def test_suggestions_are_for_writer_projects_only(client, session, project):
     assert (response.status_code, response.json()["detail"]) == (409, "reader_mode_readonly")
 
 
+def test_suggestions_asked_from_the_page_are_kept_in_the_conversation(
+    client, session, project, monkeypatch
+):
+    project.mode = "writer"
+    session.commit()
+    replies = [chat.ChatMessage(role=r, content=r) for r in ("user", "assistant")]
+    seen = []
+
+    def suggest(own, own_project, model, request, chapter_id, thread):
+        seen.append((request, jobs.running(thread.id).question))
+        for message in replies:
+            message.project_id, message.thread_id = own_project.id, thread.id
+            own.add(message)
+        own.commit()
+        return tuple(replies)
+
+    monkeypatch.setattr("app.api.chat.TextModel", lambda *a: object())
+    monkeypatch.setattr(chat, "suggest", suggest)
+    thread = _new_chat(client, project.id)
+    url = f"/api/projects/{project.id}/chats/{thread}"
+    answer = client.post(f"{url}/suggest", json={"question": "Что дальше?"})
+    assert [m["content"] for m in answer.json()] == ["user", "assistant"]
+    assert seen == [("Что дальше?", "Что дальше?")]  # shown as pending while it is written
+    assert len(client.get(f"{url}/messages").json()) == 2
+
+
 class ReleasingModel(FakeModel):
     """Like `TextModel`: gives the connection back before the model answers, and records
     whether it could."""
@@ -441,6 +467,9 @@ def test_answer_is_finished_and_saved_when_nobody_waits_for_it(client, session, 
     jobs.start(thread.id, "Что несла Лана?", work)  # nobody reads its events
     base = f"/api/projects/{project.id}/chats/{thread.id}"
     assert client.get(base).json()["pending_question"] == "Что несла Лана?"
+    # The time shown goes from the question, not from when the page was opened (LOR-19).
+    jobs.running(thread.id).started -= 90
+    assert client.get(base).json()["seconds"] >= 90
     with pytest.raises(jobs.Busy):
         jobs.start(thread.id, "Ещё вопрос", work)
     gate.set()

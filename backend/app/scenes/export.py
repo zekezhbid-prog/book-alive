@@ -18,14 +18,9 @@ from app.images.styles import style_prompt
 from app.llm.calls import ModelNotConfigured, TextModel
 from app.models import KIND_CHARACTER, KIND_ITEM, Chapter, Episode, Image, Project, Scene
 from app.scenes.archive import extension, slug
-from app.scenes.service import (
-    Reference,
-    candidates,
-    facts_at,
-    reference_label,
-    scene_cast,
-    scene_text,
-)
+from app.scenes.references import Reference, candidates, scene_cast
+from app.scenes.service import facts_at, reference_label
+from app.scenes.texts import scene_text
 
 ASPECTS = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
 # One generation of Seedance 2.0 and its kin: at most this long, at most this many pictures.

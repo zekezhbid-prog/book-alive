@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.db import SessionDep
+from app.db import SessionDep, release_connection
 from app.llm.calls import ModelNotConfigured, TextModel
 from app.lookups import project_or_404
 from app.models import MODE_WRITER, ChatMessage, ChatThread, Project
@@ -74,6 +74,7 @@ class ThreadOut(BaseModel):
     # A question still being answered (see `rag.jobs`), and the agent's current step.
     pending_question: str = ""
     status: StatusOut | None = None
+    seconds: int = 0  # since that question was asked
 
 
 class ThreadIn(BaseModel):
@@ -92,6 +93,7 @@ def _thread_out(project: Project, thread: ChatThread) -> ThreadOut:
         updated_at=thread.updated_at,
         pending_question=job.question if job else "",
         status=StatusOut(code=status.code, detail=status.detail) if status else None,
+        seconds=job.seconds if job else 0,
     )
 
 
@@ -240,12 +242,27 @@ def suggest(
     if project.mode != MODE_WRITER:
         raise HTTPException(409, "reader_mode_readonly")
     thread = _thread(session, project.id, thread_id)
-    model = _model(session, project.id)
-    try:
-        asked, reply = chat.suggest(
-            session, project, model, body.question.strip(), body.chapter_id, thread
+    _model(session, project.id)  # not configured: said at once
+    request = body.question.strip()
+
+    def work(own: Session) -> Iterator[chat.Reply]:
+        own_project = own.get(Project, project_id)
+        own_thread = own.get(ChatThread, thread_id)
+        model = TextModel(own, project_id, "chat")
+        yield chat.Reply(
+            *chat.suggest(own, own_project, model, request, body.chapter_id, own_thread)
         )
-    except Exception as exc:
-        log.exception("plot suggestions failed: project %s, thread %s", project_id, thread_id)
-        raise HTTPException(502, CHAT_FAILED) from exc
-    return [_out(asked), _out(reply)]
+
+    # Apart from this request, like a question: a reloaded page shows the ideas on their way.
+    try:
+        job = jobs.start(thread.id, request, work)
+    except jobs.Busy as exc:
+        raise HTTPException(409, CHAT_BUSY) from exc
+    release_connection(session)
+    answer = None
+    while (event := job.events.get()) is not jobs.END:
+        if isinstance(event, chat.Reply):
+            answer = event
+    if answer is None:  # the job has logged why
+        raise HTTPException(502, CHAT_FAILED)
+    return [_out(answer.asked), _out(answer.reply)]

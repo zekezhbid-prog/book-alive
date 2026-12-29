@@ -6,7 +6,7 @@ import { useI18n } from '../i18n'
 import { GUIDE } from './guideText'
 
 /**
- * The guide behind the Lorebook name (owner's notes 30.11, item 110): slides with arrows,
+ * The guide, "Help" in the account menu (owner's notes 30.11, item 110; LOR-53): slides with arrows,
  * each one screen with one topic and a screenshot of the demo book; ✕ always in sight.
  */
 export default function About({ signedIn }: { signedIn: boolean }) {
@@ -28,7 +28,7 @@ export default function About({ signedIn }: { signedIn: boolean }) {
   const last = at === total - 1
   return (
     <main className="page guide" aria-roledescription="carousel">
-      {/* Back to wherever the Lorebook name was clicked; it never scrolls away. */}
+      {/* Back to wherever the guide was opened; it never scrolls away. */}
       <PageClose fallback="/" />
       <section className="guide-slide" aria-live="polite">
         <div className="guide-text">

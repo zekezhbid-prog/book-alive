@@ -6,16 +6,18 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
+from app import jobs
 from app.db import SessionDep
 from app.image_output import ImageOut, image_out
 from app.images import store
 from app.images.generate import SIZES, ImageGenerationFailed, ImageModel, ImageModelNotConfigured
 from app.images.prompts import refine_image_prompt
 from app.images.styles import style_key, style_prompt
+from app.jobs import JobState
 from app.llm.calls import BadModelOutput, Estimate, ModelNotConfigured, TextModel
 from app.lookups import chapter_or_404
 from app.models import Chapter, Entity, Episode, Image, Project, Scene, SceneSplit
-from app.scenes import archive, export, service, splitting
+from app.scenes import archive, episodes, export, prompt_job, references, service, splitting, texts
 
 router = APIRouter(prefix="/api", tags=["scenes"])
 
@@ -215,11 +217,21 @@ class ProposalsOut(BaseModel):
     items: list[ProposalOut]
 
 
-class PromptRequest(BaseModel):
+class PromptWords(BaseModel):
+    """The lines of the scene's dialogue around a new prompt, in the reader's language: they
+    are kept together with it, whether or not the page is still open."""
+
+    said: str = Field(default="", max_length=2000)
+    reply: str = Field(default="", max_length=200)
+    # Said after the prompt if the pictures were changed by hand while it was being written.
+    refs_changed: str = Field(default="", max_length=300)
+
+
+class PromptRequest(PromptWords):
     note: str = Field(default="", max_length=2000)
 
 
-class RefineRequest(BaseModel):
+class RefineRequest(PromptWords):
     change: str = Field(min_length=1, max_length=2000)
 
 
@@ -296,18 +308,18 @@ def _episode_refs(session: SessionDep, project: Project, episode: Episode | None
             url=f"/api/images/{image.id}/file",
             title=image.entity.name if image.entity else "",
         )
-        for image in service.episode_references(session, project, episode)
+        for image in episodes.episode_references(session, project, episode)
     ]
 
 
 def _full(session: SessionDep, scene: Scene, chapter: Chapter | None, project: Project) -> SceneOut:
     participants = [session.get(Entity, entity_id) for entity_id in scene.entity_ids]
-    refs = service.references(session, project, scene, chapter) if chapter else []
+    refs = references.references(session, project, scene, chapter) if chapter else []
     frames = service.frames(session, scene)
     return SceneOut(
         **_brief(scene, chapter, f"/api/images/{frames[0].id}/file" if frames else "").model_dump(),
-        text=service.scene_text(scene, chapter) if chapter else "",
-        seconds=service.estimate_seconds(service.scene_text(scene, chapter)) if chapter else 0,
+        text=texts.scene_text(scene, chapter) if chapter else "",
+        seconds=service.estimate_seconds(texts.scene_text(scene, chapter)) if chapter else 0,
         prompt=scene.prompt,
         frame_prompt=service.frame_prompt(scene.prompt) if scene.prompt else "",
         participants=[
@@ -336,7 +348,7 @@ def _full(session: SessionDep, scene: Scene, chapter: Chapter | None, project: P
             for r in refs
         ],
         frames=[image_out(frame, project) for frame in frames],
-        missing=[Missing(**m) for m in service.missing_references(session, project, scene)],
+        missing=[Missing(**m) for m in references.missing_references(session, project, scene)],
         chat=_chat(session, scene),
         subscenes=[
             SubsceneOut(
@@ -382,7 +394,7 @@ def get_episode(episode_id: str, session: SessionDep) -> EpisodeOut:
 
 def _episode_out(session: SessionDep, episode: Episode) -> EpisodeOut:
     project = session.get(Project, episode.project_id)
-    pictures, missing = service.episode_pictures(session, project, episode)
+    pictures, missing = episodes.episode_pictures(session, project, episode)
     return EpisodeOut(
         scene_pictures=[
             EpisodeRefOut(
@@ -396,7 +408,7 @@ def _episode_out(session: SessionDep, episode: Episode) -> EpisodeOut:
         title=episode.title,
         summary=episode.summary,
         scene_ids=[s.id for s in episode.scenes],
-        text=service.episode_text(session, episode),
+        text=episodes.episode_text(session, episode),
         references=_episode_refs(session, project, episode),
         shared=[
             SharedCardOut(
@@ -406,7 +418,7 @@ def _episode_out(session: SessionDep, episode: Episode) -> EpisodeOut:
                 image_url=f"/api/images/{image.id}/file" if image else "",
                 missing=image is None,
             )
-            for entity, image in service.shared_cards(session, project, episode)
+            for entity, image in episodes.shared_cards(session, project, episode)
         ],
     )
 
@@ -422,8 +434,8 @@ def merge_scenes(episode_id: str, body: MergeRequest, session: SessionDep) -> Sc
     if episode is None:
         raise HTTPException(404, "episode_not_found")
     try:
-        scene = service.merge_scenes(session, episode, body.scene_ids)
-    except service.BadMerge as exc:
+        scene = episodes.merge_scenes(session, episode, body.scene_ids)
+    except episodes.BadMerge as exc:
         raise HTTPException(422, str(exc)) from exc
     chapter = session.get(Chapter, scene.chapter_id)
     return _full(session, scene, chapter, session.get(Project, scene.project_id))
@@ -448,8 +460,8 @@ def group_scenes(scene_id: str, body: MergeRequest, session: SessionDep) -> Scen
     notes 30.11, items 122, 124)."""
     scene, chapter, project = _scene(session, scene_id)
     try:
-        service.group_scenes(session, scene, body.scene_ids)
-    except service.BadMerge as exc:
+        episodes.group_scenes(session, scene, body.scene_ids)
+    except episodes.BadMerge as exc:
         raise HTTPException(422, str(exc)) from exc
     session.refresh(scene)
     return _full(session, scene, chapter, project)
@@ -481,7 +493,7 @@ def choose_episode_references(
     if episode is None:
         raise HTTPException(404, "episode_not_found")
     project = session.get(Project, episode.project_id)
-    service.choose_episode_references(session, project, episode, body.image_ids)
+    episodes.choose_episode_references(session, project, episode, body.image_ids)
     session.commit()
     return _episode_out(session, episode)
 
@@ -557,7 +569,7 @@ def pick_proposal(chapter_id: str, number: int, session: SessionDep) -> SceneBri
 @router.post("/chapters/{chapter_id}/scenes")
 def mark(chapter_id: str, body: MarkRequest, session: SessionDep) -> SceneBrief:
     chapter = chapter_or_404(session, chapter_id)
-    count = len(service.paragraphs_of(chapter))
+    count = len(texts.paragraphs_of(chapter))
     if not 0 <= body.paragraph_from <= body.paragraph_to < count:
         raise HTTPException(422, "bad_scene_range")
     scene = splitting.mark_scene(
@@ -565,7 +577,7 @@ def mark(chapter_id: str, body: MarkRequest, session: SessionDep) -> SceneBrief:
     )
     # Too long for one scene (owner's notes 30.11, item 103): broken into scenes of one
     # episode at once, as a picked proposal is; without a model it stays whole.
-    if len(service.scene_text(scene, chapter)) > splitting.MARK_SPLIT_CHARS:
+    if len(texts.scene_text(scene, chapter)) > splitting.MARK_SPLIT_CHARS:
         splitting.break_down_at_once(session, scene, chapter)
     return _brief(scene, chapter)
 
@@ -578,25 +590,39 @@ def get_scene(scene_id: str, session: SessionDep) -> SceneOut:
 @router.delete("/scenes/{scene_id}", status_code=204)
 def delete_scene(scene_id: str, session: SessionDep) -> None:
     scene, _, _ = _scene(session, scene_id)
-    service.drop_from_episode(session, scene)
+    episodes.drop_from_episode(session, scene)
     session.delete(scene)  # its frames stay as pictures without a scene
     session.commit()
 
 
+def _start_prompt(scene_id: str, words: str, body: PromptWords, change: bool) -> JobState:
+    try:
+        return jobs.start(
+            f"scene:{scene_id}",
+            jobs.Job("prompt", detail=body.said),
+            lambda own, _: prompt_job.write(
+                own, scene_id, words, change, body.said, body.reply, body.refs_changed
+            ),
+        )
+    except jobs.Busy as exc:
+        raise HTTPException(409, "job_running") from exc
+
+
 @router.post("/scenes/{scene_id}/prompt")
-def build_prompt(scene_id: str, body: PromptRequest, session: SessionDep) -> SceneOut:
-    scene, chapter, project = _scene(session, scene_id)
+def build_prompt(scene_id: str, body: PromptRequest, session: SessionDep) -> JobState:
+    """Starts writing the video prompt in the background (LOR-19)."""
+    _, chapter, project = _scene(session, scene_id)
     if chapter is None:
         raise HTTPException(409, "chapter_not_found")
-    model = _text_model(session, project.id, "prompts")
-    try:
-        scene.prompt, scene.reference_ids = service.video_prompt(
-            session, model, project, scene, body.note
-        )
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
-    session.commit()
-    return _full(session, scene, chapter, project)
+    _text_model(session, project.id, "prompts")  # not configured: said at once
+    return _start_prompt(scene_id, body.note, body, change=False)
+
+
+@router.get("/scenes/{scene_id}/job")
+def prompt_state(scene_id: str, session: SessionDep) -> JobState | None:
+    """The video prompt being written, or the one that ended not long ago."""
+    _scene(session, scene_id)
+    return jobs.state(f"scene:{scene_id}")
 
 
 @router.get("/scenes/{scene_id}/prompt/estimate")
@@ -609,19 +635,15 @@ def prompt_estimate(scene_id: str, session: SessionDep) -> Estimate:
 
 
 @router.post("/scenes/{scene_id}/prompt/refine")
-def refine(scene_id: str, body: RefineRequest, session: SessionDep) -> SceneOut:
+def refine(scene_id: str, body: RefineRequest, session: SessionDep) -> JobState:
+    """Starts changing the video prompt by the author's words, in the background."""
     scene, chapter, project = _scene(session, scene_id)
     if not scene.prompt:
         raise HTTPException(409, "no_prompt_yet")
-    model = _text_model(session, project.id, "prompts")
-    try:
-        scene.prompt, scene.reference_ids = service.refine_prompt(
-            session, model, project, scene, body.change
-        )
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
-    session.commit()
-    return _full(session, scene, chapter, project)
+    if chapter is None:
+        raise HTTPException(409, "chapter_not_found")
+    _text_model(session, project.id, "prompts")
+    return _start_prompt(scene_id, body.change, body, change=True)
 
 
 class FramePromptChange(BaseModel):
@@ -711,7 +733,7 @@ def rebuild(scene_id: str, session: SessionDep) -> SceneOut:
     model = _text_model(session, project.id, "prompts")
     try:
         splitting.break_down(session, model, project, scene, chapter)
-        service.spread(session, scene)
+        episodes.spread(session, scene)
     except BadModelOutput as exc:
         raise HTTPException(502, f"bad_model_output: {exc}") from exc
     except Exception as exc:
@@ -731,7 +753,7 @@ def save_subscene(scene_id: str, number: int, body: SubscenePatch, session: Sess
     if not 0 <= number < len(subs):
         raise HTTPException(404, "subscene_not_found")
     subs[number]["action"] = body.action.strip()
-    service.set_subscenes(scene, subs)
+    texts.set_subscenes(scene, subs)
     session.commit()
     return _full(session, scene, chapter, project)
 
@@ -776,7 +798,7 @@ def choose_references(scene_id: str, body: ReferencesRequest, session: SessionDe
     scene, chapter, project = _scene(session, scene_id)
     if chapter is None:
         raise HTTPException(409, "chapter_not_found")
-    service.choose_references(session, project, scene, chapter, body.image_ids)
+    references.choose_references(session, project, scene, chapter, body.image_ids)
     session.commit()
     return _full(session, scene, chapter, project)
 
@@ -788,7 +810,7 @@ def refresh_references(scene_id: str, session: SessionDep) -> SceneOut:
     scene, chapter, project = _scene(session, scene_id)
     if chapter is None:
         raise HTTPException(409, "chapter_not_found")
-    service.refresh_references(session, project, scene, chapter)
+    references.refresh_references(session, project, scene, chapter)
     session.commit()
     return _full(session, scene, chapter, project)
 

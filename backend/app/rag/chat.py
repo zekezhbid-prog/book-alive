@@ -22,7 +22,7 @@ from app.rag.index import (
     search,
     used_as_name,
 )
-from app.scenes.service import entities_in
+from app.scenes.texts import entities_in
 
 HISTORY_MESSAGES = 6
 TITLE_CHARS = 60

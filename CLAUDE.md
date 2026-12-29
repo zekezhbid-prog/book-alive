@@ -40,6 +40,7 @@ backend/app/
   names.py           comparing names and finding a name in a text, shared by analysis and scenes
   importing/         file -> paragraphs -> chapters, no AI
   services/versions.py  whole-book commits and rollback
+  jobs.py            long work done apart from the request: checks, reviews, video prompts
   llm/registry.py    the only place that builds chat models and lists provider models
   llm/calls.py       TextModel: the configured text model, JSON output, usage journal
   analysis/          LangGraph loop that finds characters and locations, its prompts,
@@ -127,4 +128,3 @@ demo/                a short original story used for demos and end-to-end checks
 
 ## Задачи (с 16.12.2026)
 Замечания, этапы и вопросы — задачи в `docs/zadachi.md`; перед работой с ними прочитай `~/projects/dispatcher/panel/zadachi-pravila.md`.
-
