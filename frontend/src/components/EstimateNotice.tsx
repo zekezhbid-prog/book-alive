@@ -93,11 +93,11 @@ export function EstimateFailed({ cost }: { cost: Pick<Cost, 'error' | 'accepted'
   )
 }
 
-/** How many requests and tokens, or why there will be none. */
-function EstimateBody({ estimate }: { estimate: Estimate }) {
+/** How many requests and tokens, or why there will be none. `line`: without a heading above (LOR-108). */
+function EstimateBody({ estimate, line = false }: { estimate: Estimate; line?: boolean }) {
   const { t } = useI18n()
   if (estimate.requests === 0) return t(estimate.cached ? 'run.estimate.free' : 'run.estimate.none')
-  return t('run.estimate.body', {
+  return t(line ? 'run.estimate.line' : 'run.estimate.body', {
     requests: estimate.requests,
     input: estimate.input_tokens.toLocaleString(),
     output: estimate.output_tokens.toLocaleString(),
@@ -111,8 +111,11 @@ export function EstimateLine({ cost }: { cost: Cost }) {
   if (error) return <EstimateFailed cost={cost} />
   return (
     <p className="faint small estimate-line">
-      {t('run.estimate')}:{' '}
-      {counting || !estimate ? t('run.estimate.loading') : <EstimateBody estimate={estimate} />}
+      {counting || !estimate ? (
+        `${t('run.estimate')}: ${t('run.estimate.loading')}`
+      ) : (
+        <EstimateBody estimate={estimate} line />
+      )}
     </p>
   )
 }

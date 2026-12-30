@@ -61,6 +61,16 @@ test('a failed estimate offers to count again or to go on without it', async () 
   assert.match(page, /Продолжить без оценки/)
 })
 
+test('the one-line estimate reads as one sentence', async () => {
+  const { EstimateLine } = await load('/src/components/EstimateNotice.tsx')
+  const line = (estimate) =>
+    html(h(EstimateLine, { cost: { estimate, counting: false, error: '', accepted: false, ready: true } }))
+  const counted = await line({ requests: 1, input_tokens: 200, output_tokens: 550, cached: 0 })
+  assert.match(counted, />Расход: запросов — 1, примерно 200 токенов на вход и 550 на выход\.</)
+  const free = await line({ requests: 0, input_tokens: 0, output_tokens: 0, cached: 1 })
+  assert.match(free, />Все выбранные главы уже прочитаны/)
+})
+
 test('checks wait for their cost and leave out a chapter closed for AI', async () => {
   const { CheckSetup } = await load('/src/components/ReviewPanel.tsx')
   const { BetaSetup } = await load('/src/components/BetaReader.tsx')

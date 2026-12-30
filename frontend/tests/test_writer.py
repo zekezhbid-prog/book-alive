@@ -109,7 +109,10 @@ def test_scene_review_and_curve(page, manuscript, app_routes):
     expect(page.locator(".critique-result")).to_contain_text(review["hook"])
     # После разбора от плашки остаётся одна строка с расходом (LOR-107).
     expect(page.locator(".scene-review .notice.estimate")).to_have_count(0)
-    expect(page.locator(".estimate-line")).to_contain_text("550")
+    # Одной фразой, без второго двоеточия (LOR-108).
+    expect(page.locator(".estimate-line")).to_have_text(
+        "Расход: запросов — 1, примерно 200 токенов на вход и 550 на выход."
+    )
     expect(run).to_have_text("Повторить разбор с ИИ")
     expect(run).to_be_enabled()
     page.locator(".card-close").click()

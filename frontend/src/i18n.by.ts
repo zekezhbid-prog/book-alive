@@ -245,6 +245,7 @@ export const by: Record<string, string> = {
   'run.estimate': 'Ацэнка расходу',
   'run.estimate.loading': 'Лічу…',
   'run.estimate.body': 'Запытаў: {requests}. Прыкладна {input} токенаў на ўваход і {output} на выхад.',
+  'run.estimate.line': 'Расход: запытаў — {requests}, прыкладна {input} токенаў на ўваход і {output} на выхад.',
   'run.estimate.cached': 'Ужо прачытана без змен (бясплатна): {n}.',
   'run.estimate.free': 'Усе выбраныя раздзелы ўжо прачытаны, запытаў да мадэлі не будзе.',
   'run.estimate.note': 'Ацэнка груба: дакладная лічба залежыць ад мадэлі.',

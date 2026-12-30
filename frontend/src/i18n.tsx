@@ -276,6 +276,7 @@ const ru = {
   'run.estimate.loading': 'Считаю…',
   'run.estimate.body':
     'Запросов: {requests}. Примерно {input} токенов на вход и {output} на выход.',
+  'run.estimate.line': 'Расход: запросов — {requests}, примерно {input} токенов на вход и {output} на выход.',
   'run.estimate.cached': 'Уже прочитано без изменений (бесплатно): {n}.',
   'run.estimate.free': 'Все выбранные главы уже прочитаны, запросов к модели не будет.',
   'run.estimate.note': 'Оценка грубая: точное число зависит от модели.',
@@ -1571,6 +1572,7 @@ const en: Record<keyof typeof ru, string> = {
   'run.estimate': 'Cost estimate',
   'run.estimate.loading': 'Calculating…',
   'run.estimate.body': 'Requests: {requests}. About {input} tokens in and {output} out.',
+  'run.estimate.line': 'Cost: {requests} request(s), about {input} tokens in and {output} out.',
   'run.estimate.cached': 'Already read and unchanged (free): {n}.',
   'run.estimate.free': 'All selected chapters are already read; no model requests will be made.',
   'run.estimate.note': 'A rough estimate: the exact number depends on the model.',
