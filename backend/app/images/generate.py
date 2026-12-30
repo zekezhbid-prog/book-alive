@@ -22,7 +22,7 @@ from app.config import settings
 from app.crypto import decrypt
 from app.db import release_connection
 from app.images.styles import CUSTOM
-from app.llm import prefs
+from app.llm import prefs, registry
 from app.llm.calls import record_usage
 from app.models import Connection, Image, Project, new_id
 
@@ -90,6 +90,8 @@ class ImageModel:
             headers={"Authorization": f"Bearer {key}"} if key else {},
             timeout=TIMEOUT,
             transport=transport,
+            trust_env=False,
+            event_hooks=None if transport else {"request": [registry.pin_address]},
         )
 
     def generate(
@@ -106,7 +108,7 @@ class ImageModel:
             if image is None and not references:
                 image, usage = self._via_images(prompt, size)
         except httpx.HTTPError as exc:
-            raise ImageGenerationFailed(str(exc)[:300]) from exc
+            raise ImageGenerationFailed("connection_failed") from exc
         if image is None:
             raise ImageGenerationFailed("the model returned no image")
         record_usage(
@@ -141,7 +143,7 @@ class ImageModel:
         response = self.client.post("/chat/completions", json=body)
         if response.status_code >= 400:
             if references:
-                raise ImageGenerationFailed(f"HTTP {response.status_code}: {response.text[:200]}")
+                raise ImageGenerationFailed(f"HTTP {response.status_code}")
             return None, {}  # this endpoint may only speak /images/generations
         payload = response.json()
         message = (payload.get("choices") or [{}])[0].get("message") or {}
@@ -157,7 +159,7 @@ class ImageModel:
             body["size"] = SIZES[size]
         response = self.client.post("/images/generations", json=body)
         if response.status_code >= 400:
-            raise ImageGenerationFailed(f"HTTP {response.status_code}: {response.text[:200]}")
+            raise ImageGenerationFailed(f"HTTP {response.status_code}")
         payload = response.json()
         item = (payload.get("data") or [{}])[0]
         if item.get("b64_json"):
@@ -172,6 +174,6 @@ class ImageModel:
             mime = header[5:].split(";")[0] or "image/png"
             return GeneratedImage(base64.b64decode(encoded), mime)
         # A hosted result: fetched without our Authorization header.
-        fetched = httpx.get(url, timeout=TIMEOUT, follow_redirects=True)
+        fetched = registry.public_get(url, timeout=TIMEOUT)
         fetched.raise_for_status()
         return GeneratedImage(fetched.content, fetched.headers.get("content-type", "image/png"))

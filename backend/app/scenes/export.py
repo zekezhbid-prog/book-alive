@@ -18,8 +18,7 @@ from app.images.styles import style_prompt
 from app.llm.calls import ModelNotConfigured, TextModel
 from app.models import KIND_CHARACTER, KIND_ITEM, Chapter, Episode, Image, Project, Scene
 from app.scenes.archive import extension, slug
-from app.scenes.references import Reference, candidates, scene_cast
-from app.scenes.service import facts_at, reference_label
+from app.scenes.references import Reference, candidates, facts_at, reference_label, scene_cast
 from app.scenes.texts import scene_text
 
 ASPECTS = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}

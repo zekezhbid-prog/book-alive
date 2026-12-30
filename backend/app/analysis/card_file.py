@@ -24,6 +24,7 @@ from app.models import (
 
 CARD_FORMAT = "lorebook-card"
 MAX_CARD_IMAGES = 100
+MAX_CARD_BYTES = 5 * 1024 * 1024
 DESCRIPTION_LIMIT = 6000
 KINDS = (KIND_CHARACTER, KIND_LOCATION, KIND_ITEM)
 
@@ -126,8 +127,12 @@ def import_card(session: Session, project: Project, data: bytes, kind: str = "")
     of the same name here takes the new one in. Nothing is committed."""
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
-        card = json.loads(archive.read("card.json"))
-    except (zipfile.BadZipFile, KeyError, ValueError) as exc:
+        info = archive.getinfo("card.json")
+        if info.file_size > MAX_CARD_BYTES:
+            raise CardFileError("not_a_card_file")
+        with archive.open(info) as source:
+            card = json.loads(source.read(MAX_CARD_BYTES + 1))
+    except (zipfile.BadZipFile, KeyError, ValueError, RuntimeError, RecursionError) as exc:
         raise CardFileError("not_a_card_file") from exc
     if not isinstance(card, dict) or card.get("format") != CARD_FORMAT:
         raise CardFileError("not_a_card_file")

@@ -17,7 +17,17 @@ from app.jobs import JobState
 from app.llm.calls import BadModelOutput, Estimate, ModelNotConfigured, TextModel
 from app.lookups import chapter_or_404
 from app.models import Chapter, Entity, Episode, Image, Project, Scene, SceneSplit
-from app.scenes import archive, episodes, export, prompt_job, references, service, splitting, texts
+from app.scenes import (
+    archive,
+    episodes,
+    export,
+    prompt_job,
+    references,
+    service,
+    splitting,
+    texts,
+    video,
+)
 
 router = APIRouter(prefix="/api", tags=["scenes"])
 
@@ -269,6 +279,16 @@ def _scene(session: SessionDep, scene_id: str) -> tuple[Scene, Chapter | None, P
     return scene, session.get(Chapter, scene.chapter_id), session.get(Project, scene.project_id)
 
 
+def _model_scene(session: SessionDep, scene_id: str) -> tuple[Scene, Chapter, Project]:
+    """Загружает сцену для действий с моделью."""
+    scene, chapter, project = _scene(session, scene_id)
+    if chapter is None:
+        raise HTTPException(409, "chapter_not_found")
+    if chapter.private:
+        raise HTTPException(403, "chapter_private")
+    return scene, chapter, project
+
+
 def _text_model(session: SessionDep, project_id: str, task: str) -> TextModel:
     try:
         return TextModel(session, project_id, task)
@@ -319,7 +339,7 @@ def _full(session: SessionDep, scene: Scene, chapter: Chapter | None, project: P
     return SceneOut(
         **_brief(scene, chapter, f"/api/images/{frames[0].id}/file" if frames else "").model_dump(),
         text=texts.scene_text(scene, chapter) if chapter else "",
-        seconds=service.estimate_seconds(texts.scene_text(scene, chapter)) if chapter else 0,
+        seconds=video.estimate_seconds(texts.scene_text(scene, chapter)) if chapter else 0,
         prompt=scene.prompt,
         frame_prompt=service.frame_prompt(scene.prompt) if scene.prompt else "",
         participants=[
@@ -370,7 +390,7 @@ def _chat(session: SessionDep, scene: Scene) -> list[SceneLineOut]:
         SceneLineOut(
             **m,
             image_url=f"/api/images/{m['image_id']}/file" if m.get("image_id") in alive else "",
-            seconds=service.prompt_seconds(m.get("prompt", "")) if m.get("kind") == "prompt" else 0,
+            seconds=video.prompt_seconds(m.get("prompt", "")) if m.get("kind") == "prompt" else 0,
         )
         for m in scene.chat or []
     ]
@@ -611,9 +631,7 @@ def _start_prompt(scene_id: str, words: str, body: PromptWords, change: bool) ->
 @router.post("/scenes/{scene_id}/prompt")
 def build_prompt(scene_id: str, body: PromptRequest, session: SessionDep) -> JobState:
     """Starts writing the video prompt in the background (LOR-19)."""
-    _, chapter, project = _scene(session, scene_id)
-    if chapter is None:
-        raise HTTPException(409, "chapter_not_found")
+    _, _, project = _model_scene(session, scene_id)
     _text_model(session, project.id, "prompts")  # not configured: said at once
     return _start_prompt(scene_id, body.note, body, change=False)
 
@@ -631,17 +649,15 @@ def prompt_estimate(scene_id: str, session: SessionDep) -> Estimate:
     scene, chapter, project = _scene(session, scene_id)
     if chapter is None:
         raise HTTPException(409, "chapter_not_found")
-    return service.video_prompt_estimate(session, project, scene, chapter)
+    return video.video_prompt_estimate(session, project, scene, chapter)
 
 
 @router.post("/scenes/{scene_id}/prompt/refine")
 def refine(scene_id: str, body: RefineRequest, session: SessionDep) -> JobState:
     """Starts changing the video prompt by the author's words, in the background."""
-    scene, chapter, project = _scene(session, scene_id)
+    scene, _, project = _model_scene(session, scene_id)
     if not scene.prompt:
         raise HTTPException(409, "no_prompt_yet")
-    if chapter is None:
-        raise HTTPException(409, "chapter_not_found")
     _text_model(session, project.id, "prompts")
     return _start_prompt(scene_id, body.change, body, change=True)
 
@@ -661,7 +677,7 @@ def refine_frame_prompt(
 ) -> FramePromptOut:
     """Words typed under the first frame's prompt, shown before drawing, change it
     (owner's notes 28.11, item 47); the frame is drawn from the result."""
-    _, _, project = _scene(session, scene_id)
+    _, _, project = _model_scene(session, scene_id)
     model = _text_model(session, project.id, "prompts")
     try:
         return FramePromptOut(text=refine_image_prompt(model, body.prompt, body.change))
@@ -702,11 +718,7 @@ class EnrichRequest(BaseModel):
 @router.post("/scenes/{scene_id}/enrich")
 def enrich(scene_id: str, session: SessionDep, body: EnrichRequest | None = None) -> EnrichOut:
     """What could be added to the description; saved only by the author's "Apply"."""
-    scene, chapter, project = _scene(session, scene_id)
-    if chapter is None:
-        raise HTTPException(409, "chapter_not_found")
-    if chapter.private:
-        raise HTTPException(403, "chapter_private")
+    scene, chapter, project = _model_scene(session, scene_id)
     sub = body.sub if body else None
     if sub is not None and not 0 <= sub < len(scene.subscenes or []):
         raise HTTPException(404, "subscene_not_found")
@@ -725,11 +737,7 @@ def enrich(scene_id: str, session: SessionDep, body: EnrichRequest | None = None
 def rebuild(scene_id: str, session: SessionDep) -> SceneOut:
     """ "Rebuild": the scene's blocks written anew from the book's text (item 67); the author
     confirmed that changes to them are lost."""
-    scene, chapter, project = _scene(session, scene_id)
-    if chapter is None:
-        raise HTTPException(409, "chapter_not_found")
-    if chapter.private:
-        raise HTTPException(403, "chapter_private")
+    scene, chapter, project = _model_scene(session, scene_id)
     model = _text_model(session, project.id, "prompts")
     try:
         splitting.break_down(session, model, project, scene, chapter)
@@ -771,7 +779,7 @@ def save_summary(scene_id: str, body: SummaryPatch, session: SessionDep) -> Scen
 def generate_frame(
     scene_id: str, session: SessionDep, body: FrameRequest | None = None
 ) -> SceneOut:
-    scene, chapter, project = _scene(session, scene_id)
+    scene, chapter, project = _model_scene(session, scene_id)
     if not scene.prompt:
         raise HTTPException(409, "no_prompt_yet")
     prompt = (body.prompt.strip() if body else "") or service.frame_prompt(scene.prompt)
@@ -857,11 +865,7 @@ def download(scene_id: str, session: SessionDep) -> Response:
 def export_scene(scene_id: str, body: export.ExportOptions, session: SessionDep) -> Response:
     """Everything to make the scene into a video, in one archive: a shot plan by the text
     model, a prompt per generation, the reference pictures, the lines to voice."""
-    scene, chapter, project = _scene(session, scene_id)
-    if chapter is None:
-        raise HTTPException(409, "chapter_not_found")
-    if chapter.private:
-        raise HTTPException(403, "chapter_private")
+    scene, chapter, project = _model_scene(session, scene_id)
     model = _text_model(session, project.id, "prompts")
     try:
         plan, pool = export.plan_scene(session, model, project, scene, chapter, body)

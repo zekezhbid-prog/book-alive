@@ -196,6 +196,7 @@ export interface Connection {
   name: string
   kind: ConnectionKind
   base_url: string
+  manual: boolean
   api_key_hint: string
 }
 
@@ -836,8 +837,7 @@ export const api = {
   session: () => request<SessionInfo>('GET', '/session'),
   login: (email: string, password: string) =>
     request<SessionInfo>('POST', '/login', { email, password }),
-  register: (email: string, password: string) =>
-    request<SessionInfo>('POST', '/register', { email, password }),
+  register: (email: string) => request<{ ok: boolean }>('POST', '/register', { email }),
   forgotPassword: (email: string) => request<{ ok: boolean }>('POST', '/password/forgot', { email }),
   resetPassword: (token: string, password: string) =>
     request<SessionInfo>('POST', '/password/reset', { token, password }),

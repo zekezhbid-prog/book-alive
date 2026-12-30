@@ -1,5 +1,5 @@
 import { Component, type ReactNode, useEffect, useState, type FormEvent } from 'react'
-import { Link, Route, Routes, useLocation } from 'react-router-dom'
+import { Link, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useSpotMemory } from './spots'
 import { api, type SessionInfo } from './api'
 import { errorText, LANGS, useI18n, type Lang } from './i18n'
@@ -70,7 +70,7 @@ export default function App() {
     </select>
   )
   if (!session) return <Loading />
-  if (!session.authenticated) {
+  if (!session.authenticated || (session.accounts && pathname === '/reset')) {
     return (
       <>
         <header className="topbar">
@@ -97,7 +97,7 @@ export default function App() {
         <AccountMenu
           accounts={session.accounts}
           email={session.email}
-          onLogout={() => void api.logout().then(setSession)}
+          onLogout={() => void api.logout().then(() => window.location.replace('/'))}
         />
       </header>
       <ScreenBoundary path={pathname} fallback={<main className="page stack" role="alert">
@@ -147,7 +147,9 @@ export default function App() {
 
 function Auth({ onDone }: { onDone: (session: SessionInfo) => void }) {
   const { t } = useI18n()
-  const resetToken = new URLSearchParams(window.location.search).get('token') ?? ''
+  const navigate = useNavigate()
+  const resetToken = new URLSearchParams(window.location.hash.slice(1)).get('token')
+    ?? new URLSearchParams(window.location.search).get('token') ?? ''
   const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'reset'>(
     window.location.pathname === '/reset' && resetToken ? 'reset' : 'login',
   )
@@ -162,7 +164,7 @@ function Auth({ onDone }: { onDone: (session: SessionInfo) => void }) {
   }
   const finish = (session: SessionInfo) => {
     // The reset link is single-use: leave its address.
-    if (window.location.pathname === '/reset') window.history.replaceState(null, '', '/')
+    if (window.location.pathname === '/reset') navigate('/', { replace: true })
     onDone(session)
   }
   const submit = (event: FormEvent) => {
@@ -170,7 +172,7 @@ function Auth({ onDone }: { onDone: (session: SessionInfo) => void }) {
     setError('')
     const fail = (e: unknown) => setError(errorText(t, e))
     if (mode === 'login') api.login(email, password).then(finish, fail)
-    else if (mode === 'register') api.register(email, password).then(finish, fail)
+    else if (mode === 'register') api.register(email).then(() => setNotice(t('auth.register.sent')), fail)
     else if (mode === 'reset') api.resetPassword(resetToken, password).then(finish, fail)
     else api.forgotPassword(email).then(() => setNotice(t('auth.forgot.sent')), fail)
   }
@@ -180,6 +182,7 @@ function Auth({ onDone }: { onDone: (session: SessionInfo) => void }) {
     forgot: t('auth.forgot.title'),
     reset: t('auth.reset.title'),
   }[mode]
+  const needsPassword = mode === 'login' || mode === 'reset'
   const submitLabel = {
     login: t('login.submit'),
     register: t('auth.register.submit'),
@@ -204,7 +207,7 @@ function Auth({ onDone }: { onDone: (session: SessionInfo) => void }) {
             />
           </label>
         )}
-        {mode !== 'forgot' && (
+        {needsPassword && (
           <label className="field">
             {t('login.password')}
             <input
@@ -219,7 +222,7 @@ function Auth({ onDone }: { onDone: (session: SessionInfo) => void }) {
         )}
         {error && <p className="error">{error}</p>}
         {notice && <p className="notice">{notice}</p>}
-        <button className="btn primary" disabled={(mode !== 'reset' && !email) || (mode !== 'forgot' && !password)}>
+        <button className="btn primary" disabled={(mode !== 'reset' && !email) || (needsPassword && !password)}>
           {submitLabel}
         </button>
         <div className="stack">

@@ -1,7 +1,10 @@
 """The only place that knows how to reach a model. Everything else asks for a
 LangChain chat model by connection and model name."""
 
+import asyncio
+import ipaddress
 import re
+import socket
 import time
 from dataclasses import dataclass
 
@@ -32,8 +35,68 @@ class ModelInfo:
 MODEL_TIMEOUT = httpx.Timeout(300, connect=20)
 
 
+def _public_ip(host: str) -> bool:
+    """Разрешает адреса публичной сети."""
+    ip = ipaddress.ip_address(host)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast and not ip.is_reserved
+
+
+def public_url(raw: str) -> bool:
+    """Проверяет формат адреса сервиса до сохранения."""
+    try:
+        url = httpx.URL(raw)
+    except httpx.InvalidURL:
+        return False
+    host = url.host.rstrip(".").lower()
+    if url.scheme != "https" or not host or url.userinfo or "%" in host:
+        return False
+    try:
+        return _public_ip(host)
+    except ValueError:
+        return (
+            "." in host
+            and not host.endswith((".localhost", ".local", ".internal"))
+            and not host.rsplit(".", 1)[1].isnumeric()
+        )
+
+
+def pin_address(request: httpx.Request) -> None:
+    """Подключается к проверенному адресу, сохраняя исходное имя для Host и TLS."""
+    url = request.url
+    if not public_url(str(url)):
+        raise httpx.ConnectError("bad_base_url", request=request)
+    try:
+        addresses = socket.getaddrinfo(url.host, url.port or 443, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise httpx.ConnectError("bad_base_url", request=request) from exc
+    if not addresses or not all(_public_ip(row[4][0]) for row in addresses):
+        raise httpx.ConnectError("bad_base_url", request=request)
+    request.extensions["sni_hostname"] = url.raw_host.decode("ascii")
+    request.url = url.copy_with(host=addresses[0][4][0])
+
+
+async def _pin_async(request: httpx.Request) -> None:
+    """Выполняет проверку DNS вне цикла событий."""
+    await asyncio.to_thread(pin_address, request)
+
+
+def public_get(url: str, **kwargs) -> httpx.Response:
+    """Запрашивает данные сервиса без перенаправлений."""
+    with httpx.Client(trust_env=False, event_hooks={"request": [pin_address]}) as client:
+        return client.get(url, **kwargs)
+
+
 def chat_model(connection: Connection, model: str, **kwargs) -> BaseChatModel:
     kwargs.setdefault("timeout", MODEL_TIMEOUT)
+    if "http_client" not in kwargs:
+        kwargs["http_client"] = httpx.Client(
+            trust_env=False, event_hooks={"request": [pin_address]}
+        )
+    kwargs["http_async_client"] = httpx.AsyncClient(
+        trust_env=False, event_hooks={"request": [_pin_async]}
+    )
     return ChatOpenAI(
         model=model,
         base_url=connection.base_url.rstrip("/"),
@@ -65,11 +128,11 @@ def list_models(connection: Connection) -> list[ModelInfo]:
     url = f"{connection.base_url.rstrip('/')}/models"
     response = None
     if service_of(connection):
-        response = httpx.get(url, headers=headers, timeout=20, params=ALL_OUTPUTS)
+        response = public_get(url, headers=headers, timeout=20, params=ALL_OUTPUTS)
         if response.is_error:
             response = None  # the filter is not known there: as before
     if response is None:
-        response = httpx.get(url, headers=headers, timeout=20)
+        response = public_get(url, headers=headers, timeout=20)
     response.raise_for_status()
     payload = response.json()
     items = payload.get("data", payload) if isinstance(payload, dict) else payload
@@ -132,7 +195,7 @@ def model_prices(connection: Connection) -> dict[str, tuple[float, float]]:
         key = decrypt(connection.api_key_encrypted)
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         url = f"{connection.base_url.rstrip('/')}/models"
-        payload = httpx.get(url, headers=headers, timeout=20).raise_for_status().json()
+        payload = public_get(url, headers=headers, timeout=20).raise_for_status().json()
         items = payload.get("data", payload) if isinstance(payload, dict) else payload
         for item in items:
             pricing = item.get("pricing") if isinstance(item, dict) else None
@@ -162,7 +225,7 @@ def balance(connection: Connection) -> tuple[float | str | None, str]:
     if not key:
         return BALANCE_UNREACHABLE, "USD"
     try:
-        response = httpx.get(
+        response = public_get(
             f"{connection.base_url.rstrip('/')}/credits",
             headers={"Authorization": f"Bearer {key}"},
             timeout=10,
@@ -184,7 +247,7 @@ def balance_rub(connection: Connection) -> float | str | None:
     if not key:
         return BALANCE_UNREACHABLE
     try:
-        response = httpx.get(
+        response = public_get(
             f"{connection.base_url.rstrip('/')}/key",
             headers={"Authorization": f"Bearer {key}"},
             timeout=10,

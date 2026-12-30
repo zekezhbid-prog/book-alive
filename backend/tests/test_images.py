@@ -1,5 +1,7 @@
 import base64
+import io
 import json
+import zipfile
 
 import httpx
 import pytest
@@ -1008,3 +1010,45 @@ def test_the_cost_of_a_picture_comes_from_the_last_ones_drawn(client):
     known = client.get(url, params={"model": "painter"}).json()
     assert known == {"pictures": 2, "input_tokens": 200, "output_tokens": 1500}
     assert client.get(url, params={"model": "new"}).json()["pictures"] == 0
+
+
+def test_card_metadata_size(client, project):
+    from app.analysis.card_file import CARD_FORMAT, MAX_CARD_BYTES
+
+    raw = json.dumps({"format": CARD_FORMAT, "name": "Дом", "kind": "location"}).encode()
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("card.json", raw.ljust(MAX_CARD_BYTES + 1))
+    response = client.post(
+        f"/api/projects/{project.id}/entities/import",
+        files={"file": ("x.zip", data.getvalue(), "application/zip")},
+        data={"kind": "location"},
+    )
+    assert (response.status_code, response.json()["detail"]) == (422, "not_a_card_file")
+
+
+def test_image_download_redirect(session, project, monkeypatch):
+    from app.llm import registry
+
+    url = "https://images.example/file"
+    model = image_model(
+        session,
+        project,
+        lambda request: httpx.Response(
+            200, json={"choices": [{"message": {"images": [{"image_url": {"url": url}}]}}]}
+        ),
+    )
+
+    def redirect(request):
+        assert str(request.url) == url
+        assert request.headers.get("authorization") is None
+        return httpx.Response(
+            302, headers={"location": "https://another.example/file"}, request=request
+        )
+
+    monkeypatch.setattr(registry, "pin_address", lambda request: None)
+    monkeypatch.setattr(
+        httpx.HTTPTransport, "handle_request", lambda self, request: redirect(request)
+    )
+    with pytest.raises(ImageGenerationFailed):
+        model.generate("a house")

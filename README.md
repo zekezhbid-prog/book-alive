@@ -104,9 +104,11 @@ ALLOWED_EMAILS=
 # Administrators (may change model connections). The first one owns books made earlier.
 OWNER_EMAILS=
 # Public address of the site: the link in the password reset mail.
-PUBLIC_URL=
-# Mail for password resets. Gmail: SMTP_USER is the address, SMTP_PASSWORD an app password
-# (needs 2-step verification). Without them reset mails are not sent.
+PUBLIC_URL=https://books.example.org
+APP_BIND_IP=127.0.0.1
+FORWARDED_ALLOW_IPS=127.0.0.1
+# Mail for registration and password resets. With Gmail use an app password.
+# Existing accounts can still sign in when mail is unavailable.
 SMTP_USER=
 SMTP_PASSWORD=
 # Port on the host.
@@ -117,8 +119,8 @@ PORT=8000
 docker compose up -d --build
 ```
 
-Users sign in with e-mail and password. Only the addresses in `ALLOWED_EMAILS` can register,
-a forgotten password is reset by a mailed link, and everyone sees only their own books. This
+Users sign in with e-mail and password. Only the addresses in `ALLOWED_EMAILS` can register.
+Follow the link in the email to set a password. Everyone sees only their own books. This
 keeps strangers from spending your model credits; put the app behind HTTPS when it is
 reachable from the internet. Without `ALLOWED_EMAILS` (a local run) there is no login. Set `HUBRIS_API_KEY` in the same `.env` to connect the model provider.
 
@@ -138,6 +140,14 @@ cd backend && uv run pytest -q
 The suite starts its own throwaway PostgreSQL, builds the schema with the migrations and
 uses fake models and hash embeddings, so it needs no keys and no network.
 
+Run the browser checks from the repository root with pytest, Playwright and its Chromium
+installed. They use the built frontend and mock all API responses in the browser.
+
+```bash
+npm --prefix frontend run build
+python -m pytest -q frontend/tests
+```
+
 ## Status and limits
 
 - Image generation (pictures of cards, first frames of scenes) is implemented for
@@ -146,7 +156,7 @@ uses fake models and hash embeddings, so it needs no keys and no network.
 - The Docker setup has not been run yet either; it was written on a machine without Docker.
 - Video is not generated in the app: it produces the prompt and the references for an
   external service.
-- Single user. No accounts, no sharing.
+- Accounts on hosted instances have separate books. There is no sharing.
 - Scanned PDFs (OCR) and import by URL are not supported.
 - Name matching and stems are tuned for Russian, Belarusian and English.
 

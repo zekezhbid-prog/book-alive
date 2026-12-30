@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.jobs import Failed
 from app.llm.calls import TextModel
-from app.models import Project, Scene
-from app.scenes import service
+from app.models import Chapter, Project, Scene
+from app.scenes import service, video
 
 
 def write(
@@ -24,10 +24,15 @@ def write(
     scene = session.get(Scene, scene_id)
     if scene is None:
         raise Failed("scene_not_found")
+    chapter = session.get(Chapter, scene.chapter_id)
+    if chapter is None:
+        raise Failed("chapter_not_found")
+    if chapter.private:
+        raise Failed("chapter_private")
     project = session.get(Project, scene.project_id)
     model = TextModel(session, project.id, "prompts")
     pictures = (list(scene.reference_ids), scene.references_chosen)
-    ask = service.refine_prompt if change else service.video_prompt
+    ask = video.refine_prompt if change else video.video_prompt
     prompt, reference_ids = ask(session, model, project, scene, words)
     # The scene as it is by now: lines may have been added to its dialogue meanwhile.
     session.expire(scene)

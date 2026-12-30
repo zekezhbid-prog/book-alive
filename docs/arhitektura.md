@@ -13,11 +13,11 @@
 |---|---|---|---|---|
 | Веб | `api/`, `main.py`, `frontend.py`, `image_output.py`, `lookups.py`, `slowlog.py` | разбор запроса, ответ, коды ошибок, поиск проекта и главы с 404; журнал медленных запросов с состоянием пула | REST `/api` | Project, Illustration |
 | Голос | `voice.py`, `api/voice.py` | речь → текст локальной моделью Whisper | `transcribe` | файлы модели в `data/whisper` |
-| Вход в аккаунт | `auth.py`, `mail.py` | регистрация, сброс пароля, доступ | проверка на каждом запросе | User, PasswordReset |
+| Вход в аккаунт | `auth.py`, `mail.py` | регистрация и смена пароля по ссылке из письма, вход и выход | проверка на каждом запросе | User, PasswordReset, Registration, RevokedSession |
 | Импорт | `importing/` | файл → главы, без ИИ | `chapters`, `extract`, `private`; внутри `headings` (правила заголовков), `unwrap` (склейка обрезанных строк), `personal` (поиск личных данных, до склейки) | - |
 | Версии книги | `services/versions.py` | коммиты и откат всей книги | функции модуля | ChapterRevision, BookVersion, VersionChapter |
 | Анализ | `analysis/` | поиск персонажей и мест, запуск и остановка поиска, что прочитано и устарело; пустая карточка, перенос карточки файлом и в другой раздел | `runner` (`launch`, `latest`, `cancel`), `entities`, `card`, `card_rules`, `card_file`, `status` | Entity, EntityFact, ChapterExtraction, AnalysisRun |
-| Сцены | `scenes/` | сцены и их порядок, эпизоды, видеопромпты, первый кадр, архив | `service` (промпт видео, `draw_frame`, `scenes_in_order`), `prompt_job` (промпт в фоне), `episodes`, `references`, `texts` (текст сцен, ни от кого в `scenes` не зависит), `splitting`, `export`, `archive` | Scene, Episode, SceneSplit |
+| Сцены | `scenes/` | сцены и их порядок, эпизоды, видеопромпты, первый кадр, архив | `service` (описание, `draw_frame`, `scenes_in_order`), `video` (промпт, его стоимость и длительность), `prompt_job` (промпт в фоне), `episodes`, `references`, `texts` (текст сцен, ни от кого в `scenes` не зависит), `splitting`, `export`, `archive` | Scene, Episode, SceneSplit |
 | Проверки | `review/` | проверки текста, бета-читатель, статистика, типографика | `running` (проверка и отзыв в фоне), `service`, `beta`, `continuity`, `stats`, `typography` | BetaReview, ReviewRun |
 | Чат | `rag/` | локальные эмбеддинги, индекс, поиск, агент LangGraph, ответы с цитатами | `index`, `chat`, `jobs` | Chunk, ChatThread, ChatMessage |
 | Картинки | `images/`, `illustrations.py` | стиль, ракурсы, промпты, генерация, проверка стиля, разбор референсов, выбор ракурса и опорных картинок для рисунка, рисование и перерисовка картинки карточки | `generate`, `prompts`, `styles`, `store`, `angles`, `drawing` (`plan`, `draw`, `redraw`) | Image и файлы картинок |
@@ -39,6 +39,7 @@
 - Любое окно поверх страницы рисуется через `components/Overlay.tsx` (и `Modal` поверх него): Esc и щелчок по фону закрывают верхнее окно, Tab не уходит под затемнение, фокус возвращается на кнопку, набранный текст без вопроса не теряется (LOR-18). Своё затемнение `className="overlay"` в новых окнах не заводить.
 - Из чужого файла, даже соседнего в том же пакете, брать только имена без подчёркивания;
   проверяет `tests/test_architecture.py` (с 25.12.2026 и внутри пакета, LOR-9).
+- Для запросов к моделям и получения готовых картинок `images/generate` использует общие настройки HTTP из `llm/registry`.
 - В сеть ходят только `llm/registry`, `images/generate`, `mail`; SDK провайдера импортирует
   только `llm/registry`; модель для вызова строит только `TextModel` (проверка подключения
   тоже, через `TextModel.for_connection`). Это тоже проверяет `tests/test_architecture.py`.
@@ -69,7 +70,7 @@
 
 ## Известные отступления
 Найдены 10.12.2026, чинить позже (номера - из отчёта проверки).
-2. `scenes/service.py` - несколько разных дел. План: разделить переносом, по куску (12.12.2026 вынесены архив в `archive.py` и разбиение на сцены и подсцены в `splitting.py`; 29.12.2026 — эпизоды в `episodes.py`, референсы в `references.py`, текст сцен в `texts.py`, LOR-6, LOR-7). Осталась часть 5: видеопромпты и длительность (LOR-8).
+2. `scenes/service.py` - несколько разных дел. План: разделить переносом, по куску (12.12.2026 вынесены архив в `archive.py` и разбиение на сцены и подсцены в `splitting.py`; 29.12.2026 — эпизоды в `episodes.py`, референсы в `references.py`, текст сцен в `texts.py`, LOR-6, LOR-7). Часть 5 завершена (LOR-8). Маршруты сцен и `prompt_job` используют `video`, общие сведения о героях для видео, описания и экспорта берут из `references`.
 3. Внутренние имена соседних файлов (`scenes/export`, `rag/chat`, `analysis/deep`) убраны 25.12.2026: эти функции стали открытыми (LOR-9). Петля пакетов `analysis ↔ scenes` убрана 24.12.2026: `norm` и `mentions` в общем `names.py` (LOR-9). Одинаковое правило обрезки окончания у карточек и чата теперь одно - `names.word_stem` (25.12.2026, LOR-9). Свои правила остались в `rag/index._stems` (слова запроса от 4 букв) и `analysis/deep._stems` (по списку окончаний): они подобраны под своё место, объединять только с тестами на каждое.
 4. Большие `Entities.tsx`, `Scenes.tsx`, `ReferenceChat.tsx`. 25.12.2026 окна поиска карточек и разбиения на сцены вынесены в `components/RunDialog.tsx` и `SplitDialog.tsx` (LOR-71); 25.12.2026 части окна референсов (готовые виды, текущий промпт, ответы окна на каждом шаге, полоса правки картинки) вынесены в `components/RefChatParts.tsx`, постоянные и `hiddenLine` - в `refViews.ts`; в `ReferenceChat.tsx` (1011 → 836 строк) осталось состояние и шаги диалога (LOR-72).
 5. Типы API пишутся вручную в `api.ts`; с 25.12.2026 `tests/test_api_types.py` сверяет их поля со схемами OpenAPI сервера (LOR-11).

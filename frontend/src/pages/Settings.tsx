@@ -447,12 +447,17 @@ function ModelPicker({
   const [freeOnly, setFreeOnly] = useState(false);
   const [status, setStatus] = useState("");
   const [failed, setFailed] = useState(false);
-  const known = connections.some((c) => c.id === connectionId);
+  const selected = connections.find((c) => c.id === connectionId);
+  const known = !!selected;
+  const manual = known && selected.manual;
+  // A typed model name is saved when the field is left, not on every letter.
+  const [draft, setDraft] = useState(model);
+  useEffect(() => setDraft(model), [model]);
 
   useEffect(() => {
     setModels(null);
     setStatus("");
-    if (!known) return;
+    if (!known || manual) return;
     let stale = false;
     api.models(connectionId).then(
       (list) => !stale && setModels(list),
@@ -466,7 +471,7 @@ function ModelPicker({
     return () => {
       stale = true;
     };
-  }, [connectionId, known, t]);
+  }, [connectionId, known, manual, t]);
 
   // A service that says what its models produce gets only the fitting ones offered:
   // text models for text, drawing models for pictures. One that does not shows them all.
@@ -517,7 +522,16 @@ function ModelPicker({
         </label>
         <div className="field grow">
           {t("settings.model")}
-          <ModelSelect
+          {manual ? (
+            <input
+              className="input"
+              aria-label={t("settings.model")}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={() => draft !== model && onChange(connectionId, draft)}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+          ) : <ModelSelect
             value={model}
             disabled={!known || !models}
             placeholder={
@@ -540,7 +554,7 @@ function ModelPicker({
               })),
             ]}
             onChange={(id) => onChange(connectionId, id)}
-          />
+          />}
         </div>
       </div>
       {known && models && (

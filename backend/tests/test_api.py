@@ -287,6 +287,9 @@ def test_a_service_that_refuses_the_server_gets_its_own_error(client, monkeypatc
     response = client.post(f"/api/connections/{conn}/test", json={"model": "m"})
     assert response.status_code == 502
     assert response.json()["detail"].startswith("provider_refused")
+    Denied.status_code = 500
+    response = client.post(f"/api/connections/{conn}/test", json={"model": "m"})
+    assert response.json()["detail"] == "connection_failed"
     client.delete(f"/api/connections/{conn}")
 
 

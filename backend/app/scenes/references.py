@@ -8,7 +8,16 @@ from sqlalchemy.orm import Session
 
 from app.images import angles
 from app.images.styles import style_key
-from app.models import KIND_CHARACTER, Chapter, Entity, Image, Project, Scene
+from app.models import (
+    FACT_PERMANENT,
+    FACT_STATE,
+    KIND_CHARACTER,
+    Chapter,
+    Entity,
+    Image,
+    Project,
+    Scene,
+)
 from app.scenes.texts import entities_in, scene_text
 
 
@@ -18,6 +27,34 @@ class Reference:
     image: Image
     entity: Entity
     role: str  # main | look
+
+
+def facts_at(project: Project, entity: Entity, chapter: Chapter) -> tuple[list[str], list[str]]:
+    """Permanent traits, and the state as of this chapter: its own state facts, or
+    those of the nearest earlier chapter that has any."""
+    positions = {c.id: c.position for c in project.chapters}
+    # The card's coherent appearance first (the user's own wins), then the separate traits.
+    appearance = entity.appearance_own.strip() or entity.appearance.strip()
+    permanent = [
+        *([appearance] if appearance else []),
+        *(f.text for f in entity.facts if f.category == FACT_PERMANENT),
+    ]
+    earlier = [
+        f
+        for f in entity.facts
+        if f.category == FACT_STATE and positions.get(f.chapter_id, -1) <= chapter.position
+    ]
+    if not earlier:
+        return permanent, []
+    latest = max(positions.get(f.chapter_id, -1) for f in earlier)
+    return permanent, [f.text for f in earlier if positions.get(f.chapter_id) == latest]
+
+
+def reference_label(ref: Reference) -> str:
+    """How a reference is named in prompts: its look, or base picture and angle."""
+    if ref.role == "look":
+        return f"look: {ref.image.look_label}" if ref.image.look_label else "look for this chapter"
+    return ", ".join(filter(None, ["base", ref.image.angle]))
 
 
 def pick_images(project: Project, entity: Entity, chapter: Chapter) -> list[tuple[Image, str]]:

@@ -22,7 +22,7 @@ from app.models import (
     new_id,
     text_hash,
 )
-from app.scenes import archive, episodes, references, service, splitting, texts
+from app.scenes import archive, episodes, references, service, splitting, texts, video
 from tests.test_images import PNG
 
 PARAGRAPHS = [
@@ -57,7 +57,7 @@ class FakeModel:
                     "why": "Мельница в работе.",
                 }
             )
-        if schema is service.VideoAnswer:
+        if schema is video.VideoAnswer:
             self.system, self.context = messages[0].content, messages[1].content
             return schema.model_validate(self.video)
         return schema.model_validate({"scenes": self.scenes})
@@ -242,7 +242,7 @@ def test_references_follow_the_chapter_and_the_current_style(session, book):
 def test_video_prompt_gets_the_state_as_of_the_chapter(session, book):
     scene = splitting.mark_scene(session, book.mill, 0, 3, "Ключ")
     model = FakeModel()
-    prompt, chosen = service.video_prompt(session, model, book, scene, "камера снизу")
+    prompt, chosen = video.video_prompt(session, model, book, scene, "камера снизу")
     # Every base view and the look for this chapter are offered; the look of the prologue is not.
     assert "Character: Лана - reference 1 (base), reference 2 (look: в платке)" in model.context
     # The model took only the look: it becomes reference 1, in the prompt as well.
@@ -267,7 +267,7 @@ def test_video_prompt_names_every_picture_that_goes_with_it(session, book):
     scene = splitting.mark_scene(session, book.mill, 0, 3, "Ключ")
     model = FakeModel()
     model.video = {"references": [], "prompt": "A woman hands over a key."}
-    prompt, chosen = service.video_prompt(session, model, book, scene, "")
+    prompt, chosen = video.video_prompt(session, model, book, scene, "")
     attached = [r.image.id for r in references.references(session, book, scene, book.mill)]
     assert chosen == attached and chosen
     for n in range(1, len(chosen) + 1):
@@ -294,10 +294,10 @@ def test_video_prompt_follows_the_scene_text_not_the_book(session, book):
     # from the scene's own text; the book's text stays only for the spoken lines.
     scene = splitting.mark_scene(session, book.mill, 0, 3, "Ключ")
     model = FakeModel()
-    service.video_prompt(session, model, book, scene, "")
+    video.video_prompt(session, model, book, scene, "")
     assert model.context.startswith("Scene text:\n")  # no scene text yet: the book's text
     scene.summary = "Девушка у мельницы молча отдаёт ключ."
-    service.video_prompt(session, model, book, scene, "")
+    video.video_prompt(session, model, book, scene, "")
     first, _, rest = model.context.partition("\n\n")
     assert first.startswith("Scene text (film this") and scene.summary in first
     assert rest.startswith("The book's text of the scene")
@@ -307,7 +307,7 @@ def test_a_change_in_the_dialogue_may_take_a_picture_in_or_leave_one_out(session
     # Owner's notes 27.11, scene dialogue: "we need ..." / "no reference for ..." in words.
     scene = splitting.mark_scene(session, book.mill, 0, 3, "Ключ")
     model = FakeModel()
-    scene.prompt, scene.reference_ids = service.video_prompt(session, model, book, scene, "")
+    scene.prompt, scene.reference_ids = video.video_prompt(session, model, book, scene, "")
     look = session.query(Image).filter_by(project_id=book.id, look_label="в платке").one()
     assert (scene.prompt, scene.reference_ids) == (
         "The figure from reference 1 hands over a key.",
@@ -315,7 +315,7 @@ def test_a_change_in_the_dialogue_may_take_a_picture_in_or_leave_one_out(session
     )
     # The model sees the pool's numbers: the look is 2 there, the base view 1.
     model.video = {"references": [1], "prompt": "The figure from reference 1 smiles."}
-    prompt, chosen = service.refine_prompt(session, model, book, scene, "возьми общий вид Ланы")
+    prompt, chosen = video.refine_prompt(session, model, book, scene, "возьми общий вид Ланы")
     assert "Pictures the prompt uses now: 2" in model.context
     assert "Prompt:\nThe figure from reference 2 hands over a key." in model.context
     assert "Change wanted:\nвозьми общий вид Ланы" in model.context
@@ -634,6 +634,35 @@ def test_a_breakdown_with_nothing_usable_keeps_the_scene_whole(session, book):
     splitting.break_down(session, BreakdownModel({"subscenes": []}), book, scene, book.mill)
     assert len(scene.subscenes) == 1
     assert (scene.subscenes[0]["from"], scene.subscenes[0]["to"]) == (0, 3)
+
+
+@pytest.mark.parametrize(
+    "route,body",
+    [
+        ("prompt", {}),
+        ("prompt/refine", {"change": "shorter"}),
+        ("frame", {}),
+        ("frame-prompt/refine", {"change": "shorter", "prompt": "A house"}),
+    ],
+)
+def test_private_scene(client, session, book, route, body):
+    scene = _scene(session, book)
+    scene.prompt = "A house"
+    book.mill.private = True
+    session.commit()
+    response = client.post(f"/api/scenes/{scene.id}/{route}", json=body)
+    assert (response.status_code, response.json()["detail"]) == (403, "chapter_private")
+
+
+def test_prompt_job_rechecks_chapter(session, book):
+    from app.jobs import Failed
+    from app.scenes import prompt_job
+
+    scene = _scene(session, book)
+    book.mill.private = True
+    session.commit()
+    with pytest.raises(Failed, match="chapter_private"):
+        prompt_job.write(session, scene.id, "", False, "", "", "")
 
 
 def test_a_private_chapter_is_not_broken_down(client, session, book):
@@ -1033,11 +1062,11 @@ def test_the_video_prompt_names_the_episode_references(session, book):
     main = next(i for i in lana.images if i.is_main)
     one.episode.reference_ids = [main.id]
     session.commit()
-    prompt, _ = service.video_prompt(session, FakeModel(), book, one, "")
+    prompt, _ = video.video_prompt(session, FakeModel(), book, one, "")
     assert prompt.count("Episode references") == 1
     assert "episode reference 1 - Лана" in prompt and "same" in prompt
     one.prompt = prompt
-    refined, _ = service.refine_prompt(session, FakeModel(), book, one, "короче")
+    refined, _ = video.refine_prompt(session, FakeModel(), book, one, "короче")
     assert refined.count("Episode references") == 1
 
 
@@ -1116,13 +1145,13 @@ def test_a_scene_and_its_prompt_have_an_estimated_length():
     """Owner's notes 05.12, item 154: how long the scene will run, from its text (spoken words
     at about 2.5 a second, a couple of seconds per action), and how long a prompt runs."""
     text = "Ростан подошёл к мельнице.\n\n— Где ключ? — спросил он.\n\nЛана молча протянула ключ."
-    assert 5 <= service.estimate_seconds(text) <= 10
+    assert 5 <= video.estimate_seconds(text) <= 10
     long = " ".join(["Он шёл дальше."] * 20)
-    assert service.estimate_seconds(long) > service.estimate_seconds(text)
-    assert service.estimate_seconds("") == 0
+    assert video.estimate_seconds(long) > video.estimate_seconds(text)
+    assert video.estimate_seconds("") == 0
     shots = "Shot 1 (0-4s): a mill. Shot 2 (4-11s): a key changes hands."
-    assert service.prompt_seconds(shots) == 11
-    assert 5 <= service.prompt_seconds('A woman says quietly: "Вот ключ." Wind.') <= 15
+    assert video.prompt_seconds(shots) == 11
+    assert 5 <= video.prompt_seconds('A woman says quietly: "Вот ключ." Wind.') <= 15
 
 
 def test_the_scene_api_gives_the_lengths(client, session, book):
@@ -1173,7 +1202,7 @@ def test_a_video_prompt_is_written_and_kept_without_the_page(client, session, bo
         session.commit()
         return f"A key. {words}", []
 
-    monkeypatch.setattr(service, "video_prompt", written)
+    monkeypatch.setattr(video, "video_prompt", written)
     assert client.get(f"{url}/job").json() is None
     body = {"note": "Дождь", "said": "Дождь", "reply": "Готово"}
     started = client.post(f"{url}/prompt", json=body).json()
@@ -1191,7 +1220,7 @@ def test_a_video_prompt_is_written_and_kept_without_the_page(client, session, bo
     def broken(*args):
         raise RuntimeError("rate limit")
 
-    monkeypatch.setattr(service, "refine_prompt", broken)
+    monkeypatch.setattr(video, "refine_prompt", broken)
     client.post(f"{url}/prompt/refine", json={"change": "Снег", "said": "Снег", "reply": "x"})
     assert finished()["error"] == "provider_error: rate limit"
     assert client.get(url).json()["prompt"] == "A key. Дождь"
@@ -1213,7 +1242,7 @@ def test_pictures_chosen_while_the_prompt_is_written_are_kept(client, session, b
         gate.wait(30)
         return "A key.", ["by-model"]
 
-    monkeypatch.setattr(service, "video_prompt", written)
+    monkeypatch.setattr(video, "video_prompt", written)
 
     def write(meanwhile=lambda: None):
         asked.clear()

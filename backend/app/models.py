@@ -35,6 +35,25 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(default=now)
 
 
+class Registration(Base):
+    """Заявка на регистрацию до подтверждения адреса."""
+
+    __tablename__ = "registrations"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), index=True)
+    expires_at: Mapped[datetime]
+
+
+class RevokedSession(Base):
+    """Отозванный при выходе сеанс до окончания его срока."""
+
+    __tablename__ = "revoked_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+
+
 class PasswordReset(Base):
     """A one-time link sent by mail. Only the hash of the token is stored."""
 

@@ -43,6 +43,7 @@ def test_audio_and_video_kinds_and_unknown():
 # ---------- owner's notes 30.11, item 129 ----------
 
 import httpx
+import pytest
 
 from app.crypto import encrypt
 from app.llm import registry
@@ -74,7 +75,7 @@ def _serve(monkeypatch, seen, fail_filter=False):
             )
         return httpx.Response(200, json={"data": CATALOGUE}, request=request)
 
-    monkeypatch.setattr(registry.httpx, "get", get)
+    monkeypatch.setattr(registry, "public_get", get)
 
 
 def test_services_list_every_output_and_hide_what_cannot_be_used(monkeypatch):
@@ -107,3 +108,34 @@ def test_openrouter_balance_comes_from_credits_in_dollars(monkeypatch):
     _serve(monkeypatch, seen)
     assert registry.balance(_connection("https://openrouter.ai/api/v1")) == (7.5, "USD")
     assert seen[0][0] == "https://openrouter.ai/api/v1/credits"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.test",
+        "https://localhost",
+        "https://127.0.0.1",
+        "https://[::1]",
+        "https://[::ffff:127.0.0.1]",
+        "https://10.0.0.1",
+        "https://user@example.test",
+        "https://169.254.1.1",
+    ],
+)
+def test_connection_address(url):
+    assert not registry.public_url(url)
+
+
+def test_destination_and_host(monkeypatch):
+    import socket
+
+    addresses = [(0, 0, 0, "", ("1.1.1.1", 443))]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **kw: addresses)
+    request = httpx.Request("GET", "https://service.test/models")
+    registry.pin_address(request)
+    assert request.url.host == "1.1.1.1"
+    assert request.headers["Host"] == request.extensions["sni_hostname"] == "service.test"
+    addresses.append((0, 0, 0, "", ("192.168.1.1", 443)))
+    with pytest.raises(httpx.ConnectError):
+        registry.pin_address(httpx.Request("GET", "https://service.test/models"))

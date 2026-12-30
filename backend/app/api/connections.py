@@ -22,6 +22,7 @@ class ConnectionOut(BaseModel):
     name: str
     kind: str
     base_url: str
+    manual: bool  # no address: the model is typed by hand (stays true when the address is hidden)
     api_key_hint: str  # never the key itself
 
 
@@ -92,6 +93,7 @@ def _out(connection: Connection) -> ConnectionOut:
         name=connection.name,
         kind=connection.kind,
         base_url=connection.base_url,
+        manual=not connection.base_url,
         api_key_hint=_hint(connection),
     )
 
@@ -106,7 +108,7 @@ def _connection(session: Session, connection_id: str) -> Connection:
 def _validate(kind: str, base_url: str) -> None:
     if kind != KIND_OPENAI:
         raise HTTPException(422, "bad_connection_kind")
-    if not base_url.strip().startswith(("http://", "https://")):
+    if not registry.public_url(base_url.strip()):
         raise HTTPException(422, "bad_base_url")
 
 
@@ -190,7 +192,7 @@ def connection_models(connection_id: str, session: SessionDep) -> list[ModelOut]
     except KeyUnreadable as exc:
         raise HTTPException(409, str(exc)) from exc
     except (httpx.HTTPError, ValueError, RuntimeError) as exc:
-        raise HTTPException(502, f"provider_error: {exc}") from exc
+        raise HTTPException(502, "connection_failed") from exc
     return [ModelOut(**vars(m)) for m in models]
 
 
@@ -208,7 +210,7 @@ def test_connection(connection_id: str, body: TestRequest, session: SessionDep) 
     except Exception as exc:
         if _refused(exc):
             raise HTTPException(502, "provider_refused: HTTP 403") from exc
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
+        raise HTTPException(502, "connection_failed") from exc
     usage = answer.usage_metadata or {}
     return TestResult(
         reply=str(answer.content)[:200],

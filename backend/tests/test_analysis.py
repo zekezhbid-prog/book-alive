@@ -509,7 +509,9 @@ def test_a_model_that_never_answers_does_not_hold_the_run_forever(monkeypatch):
     port = silent.getsockname()[1]
     monkeypatch.setattr(registry, "MODEL_TIMEOUT", httpx.Timeout(0.2))
     connection = Connection(base_url=f"http://127.0.0.1:{port}/v1", api_key_encrypted="")
-    llm = registry.chat_model(connection, "any")
+    llm = registry.chat_model(
+        connection, "any", http_client=httpx.Client(timeout=registry.MODEL_TIMEOUT)
+    )
     llm.max_retries = 0
     began = time.monotonic()
     try:
@@ -1001,8 +1003,8 @@ def test_balance_reads_hubris_key_answer(monkeypatch):
     for name, body in answers.items():
         monkeypatch.setattr(reg, "decrypt", lambda _: "sk-gw-test")
         monkeypatch.setattr(
-            httpx,
-            "get",
+            reg,
+            "public_get",
             lambda *a, _b=body, **k: httpx.Response(
                 200, json=_b, request=httpx.Request("GET", "https://x/v1/key")
             ),
