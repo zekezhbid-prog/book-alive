@@ -609,7 +609,21 @@ export interface PlaceView {
   framing: string
 }
 
+export interface SceneScore {
+  tension: number
+  has_action: boolean
+}
+
+export interface SceneCritique extends SceneScore {
+  viewpoint: string
+  goal: string
+  conflict: string
+  change: string
+  hook: string
+}
+
 export interface SceneBrief {
+  score: SceneScore | null
   id: string
   chapter_id: string
   chapter_title: string
@@ -677,6 +691,7 @@ export interface SceneExportOptions {
 }
 
 export interface Scene extends SceneBrief {
+  critique: SceneCritique | null
   text: string
   prompt: string
   /** About how long the scene runs, from the book's text (item 154). */
@@ -1092,6 +1107,8 @@ export const api = {
   exportEntityUrl: (entityId: string) => `/api/entities/${entityId}/export`,
   scenes: (projectId: string) => request<SceneBrief[]>('GET', `/projects/${projectId}/scenes`),
   scene: (id: string) => request<Scene>('GET', `/scenes/${id}`),
+  critiqueEstimate: (id: string) => request<Estimate>('GET', `/scenes/${id}/critique/estimate`),
+  critiqueScene: (id: string) => request<Scene>('POST', `/scenes/${id}/critique`),
   deleteScene: (id: string) => request<void>('DELETE', `/scenes/${id}`),
   splitEstimate: (chapterId: string) =>
     request<{ input_tokens: number; output_tokens: number; existing: number }>(

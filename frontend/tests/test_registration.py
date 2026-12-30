@@ -25,6 +25,10 @@ def test_registration(page, app_routes):
         page.locator("form .primary").click()
     assert registration.value.post_data_json == {"email": "reader@example.test"}
     expect(page.locator(".notice")).to_be_visible()
+    expect(page.locator("form .primary")).to_be_disabled()
+    page.locator('input[type="email"]').fill("other@example.test")
+    expect(page.locator(".notice")).to_have_count(0)
+    expect(page.locator("form .primary")).to_be_enabled()
     page.goto("https://local.test/reset#token=demo")
     page.locator('input[type="password"]').fill("example password")
     with page.expect_request("**/api/password/reset") as confirm:
@@ -34,3 +38,23 @@ def test_registration(page, app_routes):
         "password": "example password",
     }
     expect(page).to_have_url("https://local.test/")
+
+
+def test_link_pending_and_retry(page, app_routes):
+    """Пока письмо в пути, повтор закрыт. После ошибки его можно отправить снова."""
+    app_routes({"/api/session": {"accounts": True, "authenticated": False}})
+    requests = []
+    page.route("**/api/register", lambda route: requests.append(route))
+    page.goto("https://local.test/")
+    page.get_by_role("button", name=re.compile("Зарегистрироваться|Register")).click()
+    email = page.locator('input[type="email"]')
+    email.fill("reader@example.test")
+    submit = page.locator("form .primary")
+    submit.click()
+    expect(submit).to_be_disabled()
+    expect(email).to_be_disabled()
+    page.locator("form").evaluate("form => form.requestSubmit()")
+    assert len(requests) == 1
+    requests[0].fulfill(status=503, json={"detail": "unavailable"})
+    expect(submit).to_be_enabled()
+    expect(email).to_be_enabled()

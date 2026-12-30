@@ -157,6 +157,7 @@ function Auth({ onDone }: { onDone: (session: SessionInfo) => void }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [sendingLink, setSendingLink] = useState(false)
   const go = (next: typeof mode) => {
     setMode(next)
     setError('')
@@ -169,12 +170,17 @@ function Auth({ onDone }: { onDone: (session: SessionInfo) => void }) {
   }
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    if (sendingLink || notice) return
     setError('')
     const fail = (e: unknown) => setError(errorText(t, e))
     if (mode === 'login') api.login(email, password).then(finish, fail)
-    else if (mode === 'register') api.register(email).then(() => setNotice(t('auth.register.sent')), fail)
     else if (mode === 'reset') api.resetPassword(resetToken, password).then(finish, fail)
-    else api.forgotPassword(email).then(() => setNotice(t('auth.forgot.sent')), fail)
+    else {
+      setSendingLink(true)
+      const request = mode === 'register' ? api.register(email) : api.forgotPassword(email)
+      request.then(() => setNotice(t(mode === 'register' ? 'auth.register.sent' : 'auth.forgot.sent')), fail)
+        .finally(() => setSendingLink(false))
+    }
   }
   const title = {
     login: t('login.title'),
@@ -203,7 +209,11 @@ function Auth({ onDone }: { onDone: (session: SessionInfo) => void }) {
               autoFocus
               autoComplete="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              disabled={sendingLink}
+              onChange={(e) => {
+                setEmail(e.target.value)
+                setNotice('')
+              }}
             />
           </label>
         )}
@@ -221,8 +231,8 @@ function Auth({ onDone }: { onDone: (session: SessionInfo) => void }) {
           </label>
         )}
         {error && <p className="error">{error}</p>}
-        {notice && <p className="notice">{notice}</p>}
-        <button className="btn primary" disabled={(mode !== 'reset' && !email) || (needsPassword && !password)}>
+        {notice && <p className="notice" role="status">{notice}</p>}
+        <button className="btn primary" disabled={sendingLink || !!notice || (mode !== 'reset' && !email) || (needsPassword && !password)}>
           {submitLabel}
         </button>
         <div className="stack">
@@ -237,12 +247,12 @@ function Auth({ onDone }: { onDone: (session: SessionInfo) => void }) {
             </>
           )}
           {mode === 'register' && (
-            <button type="button" className="btn ghost small" onClick={() => go('login')}>
+            <button type="button" className="btn ghost small" disabled={sendingLink} onClick={() => go('login')}>
               {t('auth.to_login')}
             </button>
           )}
           {(mode === 'forgot' || mode === 'reset') && (
-            <button type="button" className="btn ghost small" onClick={() => go('login')}>
+            <button type="button" className="btn ghost small" disabled={sendingLink} onClick={() => go('login')}>
               {t('auth.back')}
             </button>
           )}

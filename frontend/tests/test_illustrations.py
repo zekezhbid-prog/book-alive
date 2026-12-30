@@ -48,3 +48,51 @@ def test_leave_new_illustration_without_saving(page, app_routes):
     assert all(
         method == "GET" and "/illustrations/new" not in path for method, path in calls
     )
+
+
+def test_rename_error_keeps_first_request(page, app_routes):
+    """Ошибка имени не мешает отправке, ошибка отправки возвращает набранное."""
+    item = {"id": "art", "title": "", "messages": []}
+    app_routes(
+        {
+            "/api/session": {"accounts": False, "authenticated": True},
+            "/api/projects/book": {
+                "id": "book",
+                "title": "Демо",
+                "mode": "reader",
+                "chapters": [],
+            },
+            "/api/settings": {},
+            "/api/connections": [],
+        }
+    )
+    page.route(
+        "**/projects/book/illustrations",
+        lambda route: route.fulfill(
+            json=item if route.request.method == "POST" else []
+        ),
+    )
+    page.route(
+        "**/illustrations/art",
+        lambda route: route.fulfill(
+            status=500 if route.request.method == "PATCH" else 200, json=item
+        ),
+    )
+    page.route(
+        "**/illustrations/art/ask",
+        lambda route: route.fulfill(status=503, json={"detail": "unavailable"}),
+    )
+    page.goto("https://local.test/projects/book/images/new")
+    page.locator(".illustration-title").fill("Мост")
+    draft = page.locator(".illustration-chat textarea")
+    draft.fill("Покажи мост на рассвете")
+    with (
+        page.expect_request("**/illustrations/art") as rename,
+        page.expect_request("**/illustrations/art/ask") as sent,
+    ):
+        draft.press("Enter")
+    assert rename.value.method == "PATCH"
+    assert rename.value.post_data_json["title"] == "Мост"
+    assert sent.value.post_data_json["text"] == "Покажи мост на рассвете"
+    expect(draft).to_have_value("Покажи мост на рассвете")
+    expect(draft).to_be_enabled()

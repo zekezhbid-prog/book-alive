@@ -14,11 +14,18 @@ from app.images.generate import SIZES, ImageGenerationFailed, ImageModel, ImageM
 from app.images.prompts import refine_image_prompt
 from app.images.styles import style_key, style_prompt
 from app.jobs import JobState
-from app.llm.calls import BadModelOutput, Estimate, ModelNotConfigured, TextModel
+from app.llm.calls import (
+    BadModelOutput,
+    Estimate,
+    ModelNotConfigured,
+    PrivateTextBlocked,
+    TextModel,
+)
 from app.lookups import chapter_or_404
-from app.models import Chapter, Entity, Episode, Image, Project, Scene, SceneSplit
+from app.models import MODE_WRITER, Chapter, Entity, Episode, Image, Project, Scene, SceneSplit
 from app.scenes import (
     archive,
+    critique,
     episodes,
     export,
     prompt_job,
@@ -45,6 +52,7 @@ class SceneBrief(BaseModel):
     starred: bool
     origin: str
     stale: bool
+    score: critique.SceneScore | None
     has_prompt: bool
     # The latest first frame, for the scene's card on the section's page.
     cover: str = ""
@@ -149,6 +157,7 @@ class SubsceneOut(BaseModel):
 
 
 class SceneOut(SceneBrief):
+    critique: critique.SceneCritique | None
     text: str
     prompt: str
     # About how long the scene runs, from the book's text (owner's notes 05.12, item 154).
@@ -311,6 +320,7 @@ def _brief(scene: Scene, chapter: Chapter | None, cover: str = "") -> SceneBrief
         origin=scene.origin,
         # The paragraph numbers were counted in a text that has since changed.
         stale=chapter is None or chapter.content_hash != scene.chapter_hash,
+        score=critique.current(scene, chapter),
         has_prompt=bool(scene.prompt),
         cover=cover,
         episode_id=scene.episode_id or "",
@@ -338,6 +348,7 @@ def _full(session: SessionDep, scene: Scene, chapter: Chapter | None, project: P
     frames = service.frames(session, scene)
     return SceneOut(
         **_brief(scene, chapter, f"/api/images/{frames[0].id}/file" if frames else "").model_dump(),
+        critique=critique.current(scene, chapter),
         text=texts.scene_text(scene, chapter) if chapter else "",
         seconds=video.estimate_seconds(texts.scene_text(scene, chapter)) if chapter else 0,
         prompt=scene.prompt,
@@ -713,6 +724,48 @@ class EnrichRequest(BaseModel):
     wishes: str = Field(default="", max_length=2000)
     # A sub-scene's number: only its action is enriched.
     sub: int | None = None
+
+
+def _writer_scene(session: SessionDep, scene_id: str) -> tuple[Scene, Chapter, Project]:
+    """Проверка и расчёт расхода доступны только для актуальной сцены рукописи."""
+    scene, chapter, project = _model_scene(session, scene_id)
+    if project.mode != MODE_WRITER:
+        raise HTTPException(409, "reader_mode_readonly")
+    if chapter.content_hash != scene.chapter_hash:
+        raise HTTPException(409, "scene_changed")
+    return scene, chapter, project
+
+
+@router.get("/scenes/{scene_id}/critique/estimate")
+def critique_estimate(scene_id: str, session: SessionDep) -> Estimate:
+    """Считает расход до запуска разбора."""
+    scene, chapter, _ = _writer_scene(session, scene_id)
+    return critique.estimate(scene, chapter)
+
+
+@router.post("/scenes/{scene_id}/critique")
+def critique_scene(scene_id: str, session: SessionDep) -> SceneOut:
+    """Проверяет сцену по кнопке. Не заменяет прежний разбор при ошибке."""
+    scene, chapter, project = _writer_scene(session, scene_id)
+    source = critique.source(scene)
+    model = _text_model(session, project.id, "analysis")
+    try:
+        result = critique.analyze(model, scene, chapter)
+    except PrivateTextBlocked as exc:
+        raise HTTPException(403, "chapter_private") from exc
+    except BadModelOutput as exc:
+        raise HTTPException(502, "bad_model_output") from exc
+    except Exception as exc:
+        raise HTTPException(502, "provider_error") from exc
+
+    # Пока модель отвечала, автор мог закрыть главу или объединить сцены.
+    session.expire_all()
+    scene, chapter, project = _writer_scene(session, scene_id)
+    if critique.source(scene) != source:
+        raise HTTPException(409, "scene_changed")
+    scene.critique = {"source": source, "result": result.model_dump()}
+    session.commit()
+    return _full(session, scene, chapter, project)
 
 
 @router.post("/scenes/{scene_id}/enrich")

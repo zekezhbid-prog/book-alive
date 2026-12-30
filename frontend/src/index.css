@@ -922,3 +922,26 @@ button.tab { background: transparent; border: 0; border-bottom: 2px solid transp
 .picture-pick-item { padding: 0; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: none; cursor: pointer; overflow: hidden; }
 .picture-pick-item:hover { border-color: var(--accent); }
 .picture-pick-item img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+
+/* Разбор и график в разделе сцен. На узком экране прокручивается только шкала. */
+.critique-result, .tension { padding: clamp(14px, 3vw, 22px); overflow-wrap: anywhere; min-width: 0; }
+.critique-result dl, .critique-result dd { margin: 0; }
+.critique-result dt { color: var(--accent); font-weight: 600; margin-bottom: 4px; }
+.critique-result dd { line-height: 1.55; }
+.tension-scroll { overflow-x: auto; }
+.tension-plot { display: flex; position: relative; }
+.tension-plot svg {
+  position: absolute; width: 100%; height: 128px; color: var(--accent);
+  background: repeating-linear-gradient(transparent 0 15px, var(--line-2) 15px 16px, transparent 16px 24px);
+}
+.tension-plot a {
+  flex: 1; position: relative; text-align: center; padding: 132px 0 6px;
+  color: var(--muted); font-variant-numeric: tabular-nums; text-decoration: none;
+}
+.tension-plot a:is(:hover, :focus-visible) { background: var(--accent-soft); outline-offset: -2px; }
+.tension-plot b {
+  position: absolute; left: 50%; transform: translate(-50%, -50%);
+  display: grid; place-items: center; width: 26px; height: 26px;
+  border-radius: 50%; color: var(--accent-ink); background: var(--gold);
+}
+.tension > .row a { display: inline-flex; align-items: center; min-height: 44px; }

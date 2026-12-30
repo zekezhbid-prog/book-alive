@@ -498,6 +498,8 @@ class Scene(Base):
     # The shot plan of the scene's last export, {"plan": ..., "options": ...}; the episode's
     # archive takes it as it is (owner's notes 30.11, item 105).
     shot_plan: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Последний разбор для писателя вместе с границами сцены и хешем главы.
+    critique: Mapped[dict | None] = mapped_column(JSON)
     origin: Mapped[str] = mapped_column(String(10))  # auto | manual
     entity_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     # The video prompt: only the latest version is kept.

@@ -1268,3 +1268,70 @@ def test_pictures_chosen_while_the_prompt_is_written_are_kept(client, session, b
         assert answer.status_code == 200
 
     assert write(choose) == ("A key.", [picture], ["Готово", "Готово", "Соберите заново"])
+
+
+def test_writer_critique_and_tension(client, session, book, monkeypatch):
+    """Только выбранный фрагмент. Оценка, список и повторное открытие ничего не тратят."""
+    calls = []
+
+    class Editor:
+        def __init__(self, db, project_id, task):
+            assert (project_id, task) == (book.id, "analysis")
+
+        def invoke_json(self, operation, messages, schema):
+            calls.append((operation, messages[1].content))
+            return schema(
+                viewpoint="Рассказчик",
+                goal="Неясна",
+                conflict="Нет",
+                change="Первое впечатление",
+                hook="Кто внутри?",
+                tension=2,
+                has_action=False,
+            )
+
+    monkeypatch.setattr("app.api.scenes.TextModel", Editor)
+    scene = splitting.mark_scene(session, book.mill, 1, 1, "Колесо")
+    path = f"/api/scenes/{scene.id}"
+    review = path + "/critique"
+    listing = f"/api/projects/{book.id}/scenes"
+    assert client.post(review).status_code == 409
+    book.mode = "writer"
+    session.commit()
+    assert client.get(review + "/estimate").json()["requests"] == 1
+    assert client.get(listing).json()[0]["score"] is None
+    assert calls == []
+    result = client.post(review).json()
+    assert result["critique"]["hook"] == "Кто внутри?"
+    assert client.get(path).json()["critique"] == result["critique"]
+    assert client.get(listing).json()[0]["score"] == {"tension": 2, "has_action": False}
+
+    book.mill.private = True
+    session.commit()
+    assert client.post(review).status_code == 403
+    assert client.get(review + "/estimate").status_code == 403
+    assert client.get(listing).json()[0]["score"] is None
+    book.mill.private = False
+    book.mill.content_hash = text_hash("правка")
+    session.commit()
+    assert client.get(path).json()["critique"] is None
+    assert client.post(review).status_code == 409
+    book.mill.content_hash = scene.chapter_hash
+    session.commit()
+    assert client.get(listing).json()[0]["score"]["tension"] == 2
+    scene.paragraph_to = 2
+    session.commit()
+    assert client.get(listing).json()[0]["score"] is None
+    assert calls == [("scene_critique", PARAGRAPHS[1])]
+
+
+def test_critique_rejects_bad_scores():
+    """Пустые поля и произвольная шкала исказили бы обзор книги."""
+    from pydantic import ValidationError
+
+    from app.scenes.critique import SceneCritique
+
+    answer = dict.fromkeys(("goal", "viewpoint", "conflict", "change", "hook"), "Неясно")
+    for bad in ({"goal": " "}, {"tension": 6}, {"tension": True}, {"has_action": "нет"}):
+        with pytest.raises(ValidationError):
+            SceneCritique.model_validate({**answer, "tension": 3, "has_action": True, **bad})

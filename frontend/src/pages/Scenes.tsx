@@ -20,6 +20,7 @@ import { MissingLinks } from '../components/MissingLinks'
 import SceneExport from '../components/SceneExport'
 import { SceneDialog } from '../components/SceneDialog'
 import SceneEdit from '../components/SceneEdit'
+import { SceneReview, TensionCurve } from '../components/SceneReview'
 import { SplitDialog } from '../components/SplitDialog'
 import { useCardUp } from '../spots'
 import Loading from '../components/Loading'
@@ -92,6 +93,9 @@ export default function Scenes() {
         <section className="reading">
           <div className="chapter stack">
             {error && <p className="error">{error}</p>}
+            {writing && !!list?.length && !sceneId && !episodeId && (
+              <TensionCurve scenes={list} />
+            )}
             {/* Nothing open: every scene as a tile, marking by hand and splitting with AI first. */}
             {list && !sceneId && !episodeId && (
               <CardGrid
@@ -146,7 +150,7 @@ export default function Scenes() {
                 chapters={project.chapters}
                 writing={writing}
                 onChange={(next) => {
-                  setScene(next)
+                  setScene((current) => current?.id === next.id ? next : current)
                   loadList()
                 }}
                 onDelete={remove}
@@ -367,7 +371,7 @@ interface ViewProps {
   onMerged: (sceneId: string) => void
 }
 
-function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onDelete, others, onGrouped, onMerged }: ViewProps) {
+function SceneView({ onClose, projectId, scene, hasStyle, chapters, writing, onChange, onDelete, others, onGrouped, onMerged }: ViewProps) {
   const { t } = useI18n()
   const aiReady = useTextModelReady()
   const [error, setError] = useState('')
@@ -522,6 +526,9 @@ function SceneView({ onClose, projectId, scene, hasStyle, writing, onChange, onD
         onGrouped={onGrouped}
       />
 
+      {writing && !chapters.find((chapter) => chapter.id === scene.chapter_id)?.private && (
+        <SceneReview scene={scene} aiReady={aiReady} onChange={onChange} />
+      )}
       {!writing && (
         <>
       <FoldHead

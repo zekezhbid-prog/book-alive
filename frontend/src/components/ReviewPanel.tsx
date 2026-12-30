@@ -147,6 +147,15 @@ export default function ReviewPanel({ project, chapterId, onClose, onChanged }: 
           {offer?.checks.some((c) => c.kind === kind && c.engine === 'ai') && <AiMark title={t('review.engine.ai')} />}
         </button>
       ))}
+      <button
+        className="btn badge-btn"
+        onClick={() => {
+          onClose()
+          navigate(`/projects/${project.id}/scenes`)
+        }}
+      >
+        <span className="grow">{t('critique.open')}</span>
+      </button>
       <ChapterStats project={project} busy={busy} onOpenPlace={openPlace} />
       <BetaReader project={project} chapterId={chapterId} busy={job !== null} onBusy={setBetaBusy} onOpenPlace={openPlace} />
       {open && offer && (
