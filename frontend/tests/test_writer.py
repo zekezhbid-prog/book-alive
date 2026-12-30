@@ -66,7 +66,7 @@ def test_scene_review_and_curve(page, manuscript, app_routes):
         }
         for i, title in enumerate(["Разлука", "Письмо", "Мост"])
     ]
-    scenes[0]["score"] = {"tension": 4, "has_action": True}
+    scenes[0]["score"] = {"tension": 4, "has_action": False}
     detail = dict(
         scenes[2], participants=[], subscenes=[], text="Мост опустел.", critique=None
     )
@@ -87,6 +87,7 @@ def test_scene_review_and_curve(page, manuscript, app_routes):
                 "requests": 1,
                 "input_tokens": 200,
                 "output_tokens": 550,
+                "cached": 0,
             },
             "/api/scenes/s2/critique": dict(detail, score=score, critique=review),
         }
@@ -100,14 +101,25 @@ def test_scene_review_and_curve(page, manuscript, app_routes):
     page.locator(".scene-review .fold").click()
     run = page.locator(".scene-review button.btn")
     expect(run).to_be_enabled()
+    expect(page.locator(".scene-review .notice.estimate")).to_be_visible()
     assert not sent
     scenes[2]["score"] = score
     run.click()
     expect(page.locator(".critique-result dd")).to_have_count(5)
     expect(page.locator(".critique-result")).to_contain_text(review["hook"])
+    # После разбора от плашки остаётся одна строка с расходом (LOR-107).
+    expect(page.locator(".scene-review .notice.estimate")).to_have_count(0)
+    expect(page.locator(".estimate-line")).to_contain_text("550")
+    expect(run).to_have_text("Повторить разбор с ИИ")
+    expect(run).to_be_enabled()
     page.locator(".card-close").click()
     expect(page.locator(".tension-plot b")).to_have_text(["4", "2"])
     expect(page.locator(".tension-plot line")).to_have_count(0)
-    page.locator(".tension > .row a").click()
+    # Каждая сцена без действия на своей строке, с одинаковым отступом (LOR-106).
+    quiet = page.locator(".tension-quiet a")
+    expect(quiet).to_have_text(["У реки · Разлука", "У реки · Мост"])
+    first, last = quiet.first.bounding_box(), quiet.last.bounding_box()
+    assert first["x"] == last["x"] and last["y"] >= first["y"] + first["height"]
+    quiet.last.click()
     expect(page).to_have_url(BOOK + "/scenes/s2")
     assert sent == ["https://local.test/api/scenes/s2/critique"]

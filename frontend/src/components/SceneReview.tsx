@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { api, type Scene, type SceneBrief } from '../api'
 import { errorText, useI18n } from '../i18n'
 import AiNotice from './AiNotice'
-import EstimateNotice, { useEstimate } from './EstimateNotice'
+import EstimateNotice, { EstimateLine, useEstimate } from './EstimateNotice'
 import FoldHead from './FoldHead'
 
 const aspects = ['viewpoint', 'goal', 'conflict', 'change', 'hook'] as const
@@ -61,7 +61,7 @@ export function SceneReview({ scene, aiReady, onChange }: Props) {
         )}
         {scene.stale ? <div className="notice">{t('error.scene_changed')}</div> : <>
           <AiNotice ready={aiReady} />
-          {available && <EstimateNotice cost={cost} chosen />}
+          {available && (result ? <EstimateLine cost={cost} /> : <EstimateNotice cost={cost} chosen />)}
           {error && <div role="alert" className="error">{error}</div>}
           <div>
             <button type="button" className="btn" disabled={running || !available || !cost.ready} onClick={run}>
@@ -112,11 +112,13 @@ export function TensionCurve({ scenes }: { scenes: SceneBrief[] }) {
           </div>
         </div>
         <div className="small muted">{t('critique.scale')}</div>
-        <div className="row wrap">
+        <div>
           <strong>{t('critique.quiet')}</strong>
-          {quiet.length ? quiet.map((item) => (
-            <Link key={item.id} to={item.id}>{name(item)}</Link>
-          )) : <span className="muted">{t('critique.none')}</span>}
+          {quiet.length ? (
+            <ul className="tension-quiet">
+              {quiet.map((item) => <li key={item.id}><Link to={item.id}>{name(item)}</Link></li>)}
+            </ul>
+          ) : <div className="muted">{t('critique.none')}</div>}
         </div>
       </> : <div className="muted small">{t('critique.empty')}</div>)}
     </section>

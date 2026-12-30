@@ -93,6 +93,30 @@ export function EstimateFailed({ cost }: { cost: Pick<Cost, 'error' | 'accepted'
   )
 }
 
+/** How many requests and tokens, or why there will be none. */
+function EstimateBody({ estimate }: { estimate: Estimate }) {
+  const { t } = useI18n()
+  if (estimate.requests === 0) return t(estimate.cached ? 'run.estimate.free' : 'run.estimate.none')
+  return t('run.estimate.body', {
+    requests: estimate.requests,
+    input: estimate.input_tokens.toLocaleString(),
+    output: estimate.output_tokens.toLocaleString(),
+  })
+}
+
+/** The same estimate in one line, for repeating an action whose result is on screen (LOR-107). */
+export function EstimateLine({ cost }: { cost: Cost }) {
+  const { t } = useI18n()
+  const { estimate, counting, error } = cost
+  if (error) return <EstimateFailed cost={cost} />
+  return (
+    <p className="faint small estimate-line">
+      {t('run.estimate')}:{' '}
+      {counting || !estimate ? t('run.estimate.loading') : <EstimateBody estimate={estimate} />}
+    </p>
+  )
+}
+
 /** `chosen`: false while no chapter is ticked. */
 export default function EstimateNotice({ cost, chosen }: { cost: Cost; chosen: boolean }) {
   const { t } = useI18n()
@@ -108,15 +132,7 @@ export default function EstimateNotice({ cost, chosen }: { cost: Cost; chosen: b
         <div>{t('run.estimate.loading')}</div>
       ) : (
         <>
-          <div>
-            {estimate.requests === 0
-              ? t(estimate.cached ? 'run.estimate.free' : 'run.estimate.none')
-              : t('run.estimate.body', {
-                  requests: estimate.requests,
-                  input: estimate.input_tokens.toLocaleString(),
-                  output: estimate.output_tokens.toLocaleString(),
-                })}
-          </div>
+          <div><EstimateBody estimate={estimate} /></div>
           {estimate.cached > 0 && estimate.requests > 0 && (
             <div>{t('run.estimate.cached', { n: estimate.cached })}</div>
           )}

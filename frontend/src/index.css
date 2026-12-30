@@ -944,4 +944,6 @@ button.tab { background: transparent; border: 0; border-bottom: 2px solid transp
   display: grid; place-items: center; width: 26px; height: 26px;
   border-radius: 50%; color: var(--accent-ink); background: var(--gold);
 }
-.tension > .row a { display: inline-flex; align-items: center; min-height: 44px; }
+.tension-quiet { list-style: none; margin: 0; padding: 0 0 0 16px; }
+.tension-quiet a { display: inline-flex; align-items: center; min-height: 44px; }
+.estimate-line { margin: 0; }
