@@ -807,7 +807,22 @@ function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   return started
 }
 
+/** Скачивает полученный архив сцены или эпизода и освобождает память после старта. */
+export function saveArchive(blob: Blob, filename: string) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(blob)
+  link.download = filename
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000)
+}
+
 async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await fetchResponse(method, path, body)
+  return response.status === 204 ? (undefined as T) : response.json()
+}
+
+/** Одинаково обрабатывает ошибки при получении данных и скачивании архива. */
+async function fetchResponse(method: string, path: string, body?: unknown): Promise<Response> {
   const init: RequestInit = { method }
   if (body instanceof FormData) {
     init.body = body
@@ -827,7 +842,7 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
     const detail = typeof payload?.detail === 'string' ? payload.detail : ''
     throw new ApiError(response.status, detail)
   }
-  return response.status === 204 ? (undefined as T) : response.json()
+  return response
 }
 
 export interface SessionInfo {
@@ -1144,6 +1159,15 @@ export const api = {
     request<Scene>('PUT', `/scenes/${id}/prompt`, { prompt }),
   /** The user's own choice of the pictures that go with the scene; empty: back to the rules. */
   episode: (id: string) => request<Episode>('GET', `/episodes/${id}`),
+  episodeArchiveEstimate: (id: string) => request<Estimate>('GET', `/episodes/${id}/archive/estimate`),
+  prepareEpisodeArchive: (id: string, requests?: number) =>
+    request<JobState>('POST', `/episodes/${id}/archive${requests === undefined ? '' : `?max_requests=${requests}`}`),
+  episodeArchiveJob: (id: string) => request<JobState | null>('GET', `/episodes/${id}/archive/job`),
+  episodeArchive: async (id: string) => {
+    const response = await fetchResponse('GET', `/episodes/${id}/archive`)
+    const filename = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1]
+    return { blob: await response.blob(), filename: filename || 'episode.zip' }
+  },
   /** Neighbouring scenes of the episode made one, no model (item 83); the first stays. */
   mergeScenes: (episodeId: string, sceneIds: string[]) =>
     request<Scene>('POST', `/episodes/${episodeId}/merge`, { scene_ids: sceneIds }),
@@ -1171,16 +1195,7 @@ export const api = {
   sceneArchiveUrl: (id: string) => `/api/scenes/${id}/archive`,
   /** The scene for video in one archive; the text model writes the shot plan first. */
   exportScene: async (id: string, options: SceneExportOptions): Promise<Blob> => {
-    const response = await fetch(`/api/scenes/${id}/export`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(options),
-    })
-    if (response.status === 401) window.dispatchEvent(new Event('login-required'))
-    if (!response.ok) {
-      const payload = await response.json().catch(() => null)
-      throw new ApiError(response.status, typeof payload?.detail === 'string' ? payload.detail : '')
-    }
+    const response = await fetchResponse('POST', `/scenes/${id}/export`, options)
     return response.blob()
   },
   usage: (projectId: string, offset = 0, period: Period = {}) => {

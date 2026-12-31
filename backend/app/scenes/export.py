@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.images.styles import style_prompt
-from app.llm.calls import ModelNotConfigured, TextModel
+from app.jobs import Failed, Job
+from app.llm.calls import BadModelOutput, Estimate, TextModel, estimate_tokens
 from app.models import KIND_CHARACTER, KIND_ITEM, Chapter, Episode, Image, Project, Scene
 from app.scenes.archive import extension, slug
 from app.scenes.references import Reference, candidates, facts_at, reference_label, scene_cast
@@ -171,14 +172,14 @@ def _context(
     return "\n".join(lines)
 
 
-def plan_scene(
+def _plan_request(
     session: Session,
-    model: TextModel,
     project: Project,
     scene: Scene,
     chapter: Chapter,
     options: ExportOptions,
-) -> tuple[Plan, list[Reference]]:
+) -> tuple[str, str, list[Reference]]:
+    """Собирает один и тот же запрос для оценки расхода и создания плана."""
     pool = candidates(session, project, scene, chapter)
     palette = (
         f'The author wants this palette: "{options.palette}".'
@@ -198,7 +199,19 @@ def plan_scene(
         f"Visual effects wanted: {options.effects.strip()}" if options.effects.strip() else "",
         f"Author's note: {options.note.strip()}" if options.note.strip() else "",
     ]
-    context = "\n\n".join([context, *filter(None, wishes)])
+    return system, "\n\n".join([context, *filter(None, wishes)]), pool
+
+
+def plan_scene(
+    session: Session,
+    model: TextModel,
+    project: Project,
+    scene: Scene,
+    chapter: Chapter,
+    options: ExportOptions,
+) -> tuple[Plan, list[Reference]]:
+    """Запрашивает план одной сцены для экспорта или архива эпизода."""
+    system, context, pool = _plan_request(session, project, scene, chapter, options)
     plan = model.invoke_json("scene_export", [SystemMessage(system), HumanMessage(context)], Plan)
     return tidy(plan, options.duration, len(pool)), pool
 
@@ -209,30 +222,70 @@ def keep_plan(session: Session, scene: Scene, plan: Plan, options: ExportOptions
     session.commit()
 
 
-def plan_missing(session: Session, project: Project, episode: Episode) -> None:
-    """Every scene of the episode gets a shot plan before its archive is made (owner's notes
-    30.11, item 105): one from the scene's own export is taken as it is, the others are
-    written by the text model now (slower, tokens are spent: the owner accepted it). Without
-    a model, or for a private chapter, a scene goes without one and the note says so."""
-    missing = [s for s in episode.scenes if not (s.shot_plan or {}).get("plan")]
-    if not missing:
-        return
-    try:
-        model = TextModel(session, project.id, "prompts")
-    except ModelNotConfigured:
-        return
-    options = ExportOptions()
-    for scene in missing:
+def missing_plans(session: Session, episode: Episode) -> list[Scene]:
+    """В эпизоде одной главы дополняем только доступные для ИИ сцены без плана."""
+    chapter = session.get(Chapter, episode.chapter_id)
+    if chapter is None or chapter.private:
+        return []
+    return [
+        scene
+        for scene in episode.scenes
+        if scene.chapter_id == chapter.id and not (scene.shot_plan or {}).get("plan")
+    ]
+
+
+def archive_estimate(session: Session, episode: Episode) -> Estimate:
+    """Считает только недостающие планы. На ответ заложены описания и несколько кадров."""
+    result = Estimate()
+    project = session.get(Project, episode.project_id)
+    for scene in missing_plans(session, episode):
         chapter = session.get(Chapter, scene.chapter_id)
-        if chapter is None or chapter.private:
+        system, context, _ = _plan_request(session, project, scene, chapter, ExportOptions())
+        result.add(estimate_tokens(system + context), 1500)
+    return result
+
+
+def _plan_source(
+    session: Session, episode_id: str, scene_id: str, *, lock: bool = False
+) -> tuple[Scene, Chapter]:
+    """Проверяет принадлежность и доступность заново перед запросом и перед записью."""
+    session.expire_all()
+    scene = session.get(Scene, scene_id, with_for_update=lock)
+    if scene is None or scene.episode_id != episode_id:
+        raise Failed("scene_changed")
+    chapter = session.get(Chapter, scene.chapter_id)
+    if chapter is None:
+        raise Failed("chapter_not_found")
+    if chapter.private:
+        raise Failed("chapter_private")
+    return scene, chapter
+
+
+def plan_missing(session: Session, job: Job, episode_id: str, scene_ids: list[str]) -> str:
+    """Сохраняет планы по одному, чтобы после ошибки не платить за готовые повторно."""
+    options = ExportOptions()
+    for index, scene_id in enumerate(scene_ids):
+        scene, chapter = _plan_source(session, episode_id, scene_id)
+        job.show("plan", index, len(scene_ids), scene.title)
+        if (scene.shot_plan or {}).get("plan"):
             continue
-        try:
-            plan, _ = plan_scene(session, model, project, scene, chapter, options)
-        except Exception:  # noqa: BLE001 - the archive is made either way
-            session.rollback()
-            continue
-        if plan.shots:
+        project = session.get(Project, scene.project_id)
+        model = TextModel(session, project.id, "prompts")
+        model.action_id = job.id  # Одна строка в журнале за всю подготовку.
+        source = (chapter.content_hash, scene.paragraph_from, scene.paragraph_to)
+        plan, _ = plan_scene(session, model, project, scene, chapter, options)
+        if not plan.shots:
+            raise BadModelOutput("empty shot plan")
+        # Пока модель отвечала, сцену могли объединить или экспортировать отдельно.
+        scene, chapter = _plan_source(session, episode_id, scene_id, lock=True)
+        if source != (chapter.content_hash, scene.paragraph_from, scene.paragraph_to):
+            raise Failed("scene_changed")
+        if (scene.shot_plan or {}).get("plan"):
+            session.commit()  # Освобождаем блокировку, оставляя авторский план.
+        else:
             keep_plan(session, scene, plan, options)
+    job.show("plan", len(scene_ids), len(scene_ids))
+    return episode_id
 
 
 def tidy(plan: Plan, duration: int, pictures: int) -> Plan:

@@ -12,8 +12,9 @@ from app.db import SessionDep
 from app.images import angles, store
 from app.images.generate import SIZES, ImageGenerationFailed, ImageModel, ImageModelNotConfigured
 from app.images.styles import style_key, style_prompt
-from app.llm.calls import BadModelOutput, ModelNotConfigured, TextModel
+from app.llm.calls import TextModel
 from app.lookups import project_or_404
+from app.model_http import model_request
 from app.models import Chapter, Illustration, Image, Project
 
 router = APIRouter(prefix="/api", tags=["illustrations"])
@@ -228,16 +229,9 @@ def ask(illustration_id: str, body: AskRequest, session: SessionDep) -> Illustra
             raise HTTPException(404, "chapter_not_found")
         said["source"] = body.source.model_dump()
     _say(session, item, said)
-    try:
+    with model_request():
         model = TextModel(session, project.id, "prompts")
-    except ModelNotConfigured as exc:
-        raise HTTPException(409, str(exc)) from exc
-    try:
         reply = service.plan(session, model, project, item)
-    except BadModelOutput as exc:
-        raise HTTPException(502, f"bad_model_output: {exc}") from exc
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
     item = session.get(Illustration, illustration_id)
     _say(session, item, reply)
     return _full(session, item)

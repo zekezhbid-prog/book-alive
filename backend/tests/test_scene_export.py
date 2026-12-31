@@ -1,9 +1,12 @@
 import io
 import json
+import threading
+import time
 import zipfile
 
-from app.models import Scene
-from app.scenes import episodes, export
+from app.llm.calls import TextModel, estimate_tokens
+from app.models import Connection, Scene
+from app.scenes import episodes, export, splitting
 from app.scenes.export import CLIP_SECONDS, ExportOptions, Line, Plan, Shot, clips_of, tidy
 from tests.test_scenes import book, session  # noqa: F401  (fixtures)
 
@@ -164,10 +167,17 @@ def test_export_api_asks_for_a_model_and_a_known_format(client, session, book): 
     assert client.post(url, json={}).status_code == 409  # no text model chosen
 
 
-def test_every_scene_of_an_episode_archive_has_a_shot_plan(client, session, book, monkeypatch):  # noqa: F811 (fixtures from test_scenes)
-    """Owner's notes 30.11, item 105: a scene's plan from its own export goes into the
-    episode's archive as it is; a scene without one gets it from the model first."""
-    from app.scenes import splitting
+def _finished(client, url):
+    """Дожидается результата через тот же запрос, что и открытая страница."""
+    deadline = time.monotonic() + 10
+    while (job := client.get(f"{url}/job").json())["running"]:
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    return job
+
+
+def test_every_scene_of_an_episode_archive_has_a_shot_plan(client, session, book, monkeypatch):  # noqa: F811
+    """Оценка и скачивание бесплатны, фоновая работа дополняет только недостающий план."""
 
     first = _scene(client, session, book)
     second = splitting.mark_scene(session, book.mill, 4, 4, "Вечер")
@@ -179,20 +189,86 @@ def test_every_scene_of_an_episode_archive_has_a_shot_plan(client, session, book
     assert session.get(Scene, first.id).shot_plan["plan"]["shots"]
 
     calls = []
+    started = threading.Event()
+    resume = threading.Event()
 
     class Counting(PlanModel):
         def invoke_json(self, operation, messages, schema):
-            calls.append(1)
+            calls.append(estimate_tokens("".join(m.content for m in messages)))
+            started.set()
+            assert resume.wait(10)
             return super().invoke_json(operation, messages, schema)
 
     monkeypatch.setattr("app.scenes.export.TextModel", lambda *a: Counting())
     episode = session.get(Scene, first.id).episode_id
-    response = client.get(f"/api/episodes/{episode}/archive")
-    assert response.status_code == 200 and calls == [1]  # only the scene without a plan
+    url = f"/api/episodes/{episode}/archive"
+    estimate = client.get(f"{url}/estimate").json()
+    assert estimate["requests"] == 1 and estimate["output_tokens"] > 0
+    partial = client.get(url)
+    assert partial.status_code == 200 and not calls
+    with zipfile.ZipFile(io.BytesIO(partial.content)) as bundle:
+        assert sum(name.endswith("shot_plan.json") for name in bundle.namelist()) == 1
+    session.refresh(second)
+    assert not second.shot_plan
+    assert client.post(f"{url}?max_requests=0").json()["detail"] == "archive_changed"
+    assert client.get(f"{url}/job").json() is None
+    try:
+        job = client.post(f"{url}?max_requests=1").json()
+        assert job["kind"] == "archive" and started.wait(5)
+        progress = client.get(f"{url}/job").json()
+        assert (progress["done"], progress["total"], progress["detail"]) == (0, 1, second.title)
+        assert client.post(url).json()["detail"] == "job_running"
+    finally:
+        resume.set()
+    job = _finished(client, url)
+    assert (job["done"], job["result"], job["error"]) == (1, episode, "")
+    assert client.get(f"{url}/estimate").json()["requests"] == 0
+    response = client.get(url)
+    assert response.status_code == 200 and calls == [estimate["input_tokens"]]
     bundle = zipfile.ZipFile(io.BytesIO(response.content))
     plans = [n for n in bundle.namelist() if n.endswith("shot_plan.json")]
     assert len(plans) == 2
     assert json.loads(bundle.read(plans[0]))["shots"]
+
+
+def test_private_text_stops_export_and_archive_job(client, session, book, monkeypatch):  # noqa: F811
+    """Текст из другой, закрытой главы попал в пожелания к доступной сцене."""
+    first = _scene(client, session, book)
+    second = splitting.mark_scene(session, book.mill, 4, 4, "Финал")
+    episode = episodes.group_scenes(session, first, [second.id])
+    book.early.set_text("Эту строку нельзя отправлять в модель.")
+    book.early.private = True
+    second.prompt = book.early.text
+    session.commit()
+    sent = []
+
+    def local_model(self, own, project_id, task):
+        """Оставляет настоящую проверку закрытых глав, без подключения к провайдеру."""
+        self._setup(own, project_id, task, Connection(name="test"), "local")
+
+    def answer(self, messages):
+        from langchain_core.messages import AIMessage
+
+        sent.append(messages)
+        return AIMessage(content=json.dumps(PLAN))
+
+    monkeypatch.setattr(TextModel, "__init__", local_model)
+    monkeypatch.setattr(TextModel, "_build", lambda self: None)
+    monkeypatch.setattr(TextModel, "_ask", answer)
+    response = client.post(f"/api/scenes/{second.id}/export", json={})
+    assert (response.status_code, response.json()["detail"]) == (403, "chapter_private")
+    assert not sent
+    url = f"/api/episodes/{episode.id}/archive"
+    assert client.post(url).status_code == 200
+    job = _finished(client, url)
+    assert (job["error"], job["done"], job["total"]) == ("chapter_private", 1, 2)
+    assert len(sent) == 1
+    assert client.get(f"{url}/estimate").json()["requests"] == 1
+    book.mill.private = True
+    session.commit()
+    assert client.get(f"{url}/estimate").json()["requests"] == 0
+    assert client.get(url).status_code == 200
+    assert len(sent) == 1
 
 
 def test_a_clip_takes_as_many_pictures_as_it_needs():

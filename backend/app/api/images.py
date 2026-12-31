@@ -30,9 +30,10 @@ from app.images.prompts import (
 from app.images.reference_sort import SortResult, ask_model, decide
 from app.images.style_check import StyleVerdict, check_style
 from app.images.styles import CUSTOM, PRESETS, style_key, style_prompt
-from app.llm.calls import ModelNotConfigured, TextModel
+from app.llm.calls import TextModel
 from app.llm.usage import PictureEstimate, picture_estimate
 from app.lookups import project_or_404
+from app.model_http import model_request
 from app.models import (
     KIND_CHARACTER,
     Entity,
@@ -244,14 +245,9 @@ def style_check(project_id: str, session: SessionDep, file: UploadFile) -> Style
     mime = store.sniff(data)
     if mime is None:
         raise HTTPException(422, "not_an_image")
-    try:
+    with model_request():
         model = TextModel(session, project.id, "prompts")
-    except ModelNotConfigured as exc:
-        raise HTTPException(409, str(exc)) from exc
-    try:
         return check_style(model, style, data, mime)
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
 
 
 MAX_SORTED = 6
@@ -277,14 +273,9 @@ def sort_references(entity_id: str, session: SessionDep, files: list[UploadFile]
         pictures.append((data, mime))
     taken = {image.angle for image in angles.mains(entity.images, style_key(project))}
     character = entity.name
-    try:
+    with model_request():
         model = TextModel(session, project.id, "prompts")
-    except ModelNotConfigured as exc:
-        raise HTTPException(409, str(exc)) from exc
-    try:
         verdict = ask_model(model, style_prompt(project), pictures, character)
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
     return decide(verdict, len(pictures), taken)
 
 
@@ -352,11 +343,8 @@ def image_prompt(entity_id: str, body: PromptRequest, session: SessionDep) -> Pr
         view = drawing_plan.framing(entity, drawing.angle) if drawing.angle else note
         if view:
             view_free, note = False, ""
-    try:
+    with model_request():
         model = TextModel(session, drawing.project.id, "prompts")
-    except ModelNotConfigured as exc:
-        raise HTTPException(409, str(exc)) from exc
-    try:
         prompt = build_image_prompt(
             model,
             drawing.project,
@@ -370,8 +358,6 @@ def image_prompt(entity_id: str, body: PromptRequest, session: SessionDep) -> Pr
             drawing.variant,
             view,
         )
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
     return PromptOut(prompt=prompt, angle="" if view_free else drawing.angle)
 
 
@@ -398,20 +384,16 @@ class TextOut(BaseModel):
 
 def _prompt_model(session: SessionDep, entity_id: str) -> TextModel:
     entity = _entity(session, entity_id)
-    try:
+    with model_request():
         return TextModel(session, entity.project_id, "prompts")
-    except ModelNotConfigured as exc:
-        raise HTTPException(409, str(exc)) from exc
 
 
 @router.post("/entities/{entity_id}/image-prompt/translate")
 def translate_image_prompt(entity_id: str, body: TranslateRequest, session: SessionDep) -> TextOut:
     """One half of the two-language prompt was edited: the other half follows it."""
     model = _prompt_model(session, entity_id)
-    try:
+    with model_request():
         return TextOut(text=translate_prompt(model, body.text, body.language))
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
 
 
 @router.post("/projects/{project_id}/prompt/translate")
@@ -421,24 +403,17 @@ def translate_project_prompt(
     """Any prompt of the book in another language, on a press of the language switch in a
     dialogue (owner's notes 29.11, item 75): a scene's video prompt, a picture's prompt."""
     project_or_404(session, project_id)
-    try:
+    with model_request():
         model = TextModel(session, project_id, "prompts")
-    except ModelNotConfigured as exc:
-        raise HTTPException(409, str(exc)) from exc
-    try:
         return TextOut(text=translate_prompt(model, body.text, body.language))
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
 
 
 @router.post("/entities/{entity_id}/image-prompt/refine")
 def refine_image(entity_id: str, body: RefineRequest, session: SessionDep) -> TextOut:
     """The author's remark before a redraw, typed or spoken: the English prompt with it."""
     model = _prompt_model(session, entity_id)
-    try:
+    with model_request():
         return TextOut(text=refine_image_prompt(model, body.prompt, body.change))
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
 
 
 @router.post("/entities/{entity_id}/drawing-references")
@@ -570,10 +545,8 @@ def find_entity_variants(entity_id: str, session: SessionDep) -> list[Variant]:
     The search is remembered, so the first drawing asks the model only once (26.11)."""
     entity = _entity(session, entity_id)
     model = _prompt_model(session, entity_id)
-    try:
+    with model_request():
         found = find_variants(model, entity)
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
     entity.variants_checked = True
     session.commit()
     return [Variant(**v) for v in found]
@@ -613,10 +586,8 @@ def find_entity_views(entity_id: str, session: SessionDep) -> list[View]:
     if entity.kind == KIND_CHARACTER:
         raise HTTPException(422, "views_for_places_only")
     model = _prompt_model(session, entity_id)
-    try:
+    with model_request():
         found = find_views(model, entity)
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
     return [View(**v) for v in found]
 
 

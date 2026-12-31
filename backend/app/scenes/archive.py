@@ -131,7 +131,7 @@ def episode_archive(session: Session, project: Project, episode: Episode) -> byt
                 )
                 notes.append(f"{folder}shot_plan.json: the shot plan of the scene")
             else:
-                notes.append(f"{folder}: no shot plan (no text model, or a private chapter)")
+                notes.append(f"{folder}: no saved shot plan")
             notes.append("")
         shared = episode_references(session, project, episode)
         if shared:

@@ -14,14 +14,9 @@ from app.images.generate import SIZES, ImageGenerationFailed, ImageModel, ImageM
 from app.images.prompts import refine_image_prompt
 from app.images.styles import style_key, style_prompt
 from app.jobs import JobState
-from app.llm.calls import (
-    BadModelOutput,
-    Estimate,
-    ModelNotConfigured,
-    PrivateTextBlocked,
-    TextModel,
-)
+from app.llm.calls import Estimate, TextModel
 from app.lookups import chapter_or_404
+from app.model_http import model_request
 from app.models import MODE_WRITER, Chapter, Entity, Episode, Image, Project, Scene, SceneSplit
 from app.scenes import (
     archive,
@@ -299,10 +294,8 @@ def _model_scene(session: SessionDep, scene_id: str) -> tuple[Scene, Chapter, Pr
 
 
 def _text_model(session: SessionDep, project_id: str, task: str) -> TextModel:
-    try:
+    with model_request():
         return TextModel(session, project_id, task)
-    except ModelNotConfigured as exc:
-        raise HTTPException(409, str(exc)) from exc
 
 
 def _brief(scene: Scene, chapter: Chapter | None, cover: str = "") -> SceneBrief:
@@ -415,12 +408,17 @@ def list_scenes(project_id: str, session: SessionDep) -> list[SceneBrief]:
     ]
 
 
-@router.get("/episodes/{episode_id}")
-def get_episode(episode_id: str, session: SessionDep) -> EpisodeOut:
+def _episode(session: SessionDep, episode_id: str) -> Episode:
+    """Находит эпизод после проверки прав на проект."""
     episode = session.get(Episode, episode_id)
     if episode is None:
         raise HTTPException(404, "episode_not_found")
-    return _episode_out(session, episode)
+    return episode
+
+
+@router.get("/episodes/{episode_id}")
+def get_episode(episode_id: str, session: SessionDep) -> EpisodeOut:
+    return _episode_out(session, _episode(session, episode_id))
 
 
 def _episode_out(session: SessionDep, episode: Episode) -> EpisodeOut:
@@ -461,9 +459,7 @@ class MergeRequest(BaseModel):
 @router.post("/episodes/{episode_id}/merge")
 def merge_scenes(episode_id: str, body: MergeRequest, session: SessionDep) -> SceneOut:
     """ "Merge": neighbouring scenes of the episode made one, no model (item 83)."""
-    episode = session.get(Episode, episode_id)
-    if episode is None:
-        raise HTTPException(404, "episode_not_found")
+    episode = _episode(session, episode_id)
     try:
         scene = episodes.merge_scenes(session, episode, body.scene_ids)
     except episodes.BadMerge as exc:
@@ -498,14 +494,43 @@ def group_scenes(scene_id: str, body: MergeRequest, session: SessionDep) -> Scen
     return _full(session, scene, chapter, project)
 
 
+@router.get("/episodes/{episode_id}/archive/estimate")
+def archive_estimate(episode_id: str, session: SessionDep) -> Estimate:
+    """Сколько планов нужно запросить перед скачиванием."""
+    return export.archive_estimate(session, _episode(session, episode_id))
+
+
+@router.post("/episodes/{episode_id}/archive")
+def prepare_archive(
+    episode_id: str, session: SessionDep, max_requests: int | None = None
+) -> JobState:
+    """Фиксирует список сцен на момент подтверждения и запускает подготовку."""
+    episode = _episode(session, episode_id)
+    ids = [scene.id for scene in export.missing_plans(session, episode)]
+    if max_requests is not None and len(ids) > max_requests:
+        raise HTTPException(409, "archive_changed")
+    try:
+        return jobs.start(
+            f"archive:{episode_id}",
+            jobs.Job("archive", total=len(ids)),
+            lambda own, job: export.plan_missing(own, job, episode_id, ids),
+        )
+    except jobs.Busy as exc:
+        raise HTTPException(409, "job_running") from exc
+
+
+@router.get("/episodes/{episode_id}/archive/job")
+def archive_state(episode_id: str, session: SessionDep) -> JobState | None:
+    """Ход подготовки доступен и после повторного открытия эпизода."""
+    _episode(session, episode_id)
+    return jobs.state(f"archive:{episode_id}")
+
+
 @router.get("/episodes/{episode_id}/archive")
 def download_episode(episode_id: str, session: SessionDep) -> Response:
-    """The episode as a zip: a folder per scene and the episode's references (item 84)."""
-    episode = session.get(Episode, episode_id)
-    if episode is None:
-        raise HTTPException(404, "episode_not_found")
+    """Собирает архив из сохранённых данных без вызова модели."""
+    episode = _episode(session, episode_id)
     project = session.get(Project, episode.project_id)
-    export.plan_missing(session, project, episode)
     data = archive.episode_archive(session, project, episode)
     name = f"{archive.slug(episode.title)}.zip"
     return Response(
@@ -520,9 +545,7 @@ def choose_episode_references(
     episode_id: str, body: EpisodeReferencesRequest, session: SessionDep
 ) -> EpisodeOut:
     """The pictures that go with every scene of the episode (owner's notes 29.11, item 72)."""
-    episode = session.get(Episode, episode_id)
-    if episode is None:
-        raise HTTPException(404, "episode_not_found")
+    episode = _episode(session, episode_id)
     project = session.get(Project, episode.project_id)
     episodes.choose_episode_references(session, project, episode, body.image_ids)
     session.commit()
@@ -575,12 +598,8 @@ def split(chapter_id: str, session: SessionDep, again: bool = False) -> Proposal
         return _proposals(session, chapter)
     # Scenes are the light model's work, like their prompts (owner's notes 25.11).
     model = _text_model(session, chapter.project_id, "prompts")
-    try:
+    with model_request():
         splitting.propose_scenes(session, model, chapter)
-    except BadModelOutput as exc:
-        raise HTTPException(502, f"bad_model_output: {exc}") from exc
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
     return _proposals(session, chapter)
 
 
@@ -690,10 +709,8 @@ def refine_frame_prompt(
     (owner's notes 28.11, item 47); the frame is drawn from the result."""
     _, _, project = _model_scene(session, scene_id)
     model = _text_model(session, project.id, "prompts")
-    try:
+    with model_request():
         return FramePromptOut(text=refine_image_prompt(model, body.prompt, body.change))
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
 
 
 @router.post("/scenes/{scene_id}/chat")
@@ -749,14 +766,8 @@ def critique_scene(scene_id: str, session: SessionDep) -> SceneOut:
     scene, chapter, project = _writer_scene(session, scene_id)
     source = critique.source(scene)
     model = _text_model(session, project.id, "analysis")
-    try:
+    with model_request(details=False):
         result = critique.analyze(model, scene, chapter)
-    except PrivateTextBlocked as exc:
-        raise HTTPException(403, "chapter_private") from exc
-    except BadModelOutput as exc:
-        raise HTTPException(502, "bad_model_output") from exc
-    except Exception as exc:
-        raise HTTPException(502, "provider_error") from exc
 
     # Пока модель отвечала, автор мог закрыть главу или объединить сцены.
     session.expire_all()
@@ -776,13 +787,9 @@ def enrich(scene_id: str, session: SessionDep, body: EnrichRequest | None = None
     if sub is not None and not 0 <= sub < len(scene.subscenes or []):
         raise HTTPException(404, "subscene_not_found")
     model = _text_model(session, project.id, "prompts")
-    try:
+    with model_request():
         wishes = body.wishes if body else ""
         answer = service.enrich_scene(session, model, project, scene, chapter, wishes, sub)
-    except BadModelOutput as exc:
-        raise HTTPException(502, f"bad_model_output: {exc}") from exc
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
     return EnrichOut(text=answer.text, added=answer.added, why=answer.why)
 
 
@@ -792,13 +799,9 @@ def rebuild(scene_id: str, session: SessionDep) -> SceneOut:
     confirmed that changes to them are lost."""
     scene, chapter, project = _model_scene(session, scene_id)
     model = _text_model(session, project.id, "prompts")
-    try:
+    with model_request():
         splitting.break_down(session, model, project, scene, chapter)
         episodes.spread(session, scene)
-    except BadModelOutput as exc:
-        raise HTTPException(502, f"bad_model_output: {exc}") from exc
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
     return _full(session, scene, chapter, project)
 
 
@@ -920,12 +923,8 @@ def export_scene(scene_id: str, body: export.ExportOptions, session: SessionDep)
     model, a prompt per generation, the reference pictures, the lines to voice."""
     scene, chapter, project = _model_scene(session, scene_id)
     model = _text_model(session, project.id, "prompts")
-    try:
+    with model_request(details=False):
         plan, pool = export.plan_scene(session, model, project, scene, chapter, body)
-    except BadModelOutput as exc:
-        raise HTTPException(502, "bad_model_output") from exc
-    except Exception as exc:
-        raise HTTPException(502, f"provider_error: {str(exc)[:300]}") from exc
     if not plan.shots:
         raise HTTPException(502, "bad_model_output")
     export.keep_plan(session, scene, plan, body)

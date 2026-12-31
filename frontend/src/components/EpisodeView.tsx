@@ -1,15 +1,47 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, sectionOf, type Episode, type ImageInfo, type SceneBrief } from '../api'
+import { api, ApiError, saveArchive, sectionOf, type Episode, type ImageInfo, type SceneBrief } from '../api'
 import { ask } from '../dialogs'
 import { errorText, useI18n } from '../i18n'
+import { useJob } from '../useJob'
 import { CardTile } from './CardGrid'
+import { CheckProgress } from './CheckWindow'
 import { RefThumbs } from './DrawDialog'
+import EstimateNotice, { useEstimate } from './EstimateNotice'
 import FoldHead from './FoldHead'
 import { DownloadIcon, PlusIcon } from './icons'
 import IconButton from './IconButton'
 import { MissingLinks } from './MissingLinks'
 import Overlay from './Overlay'
+
+/** После нажатия на скачивание спрашивает согласие только для недостающих планов. */
+function ArchiveOffer({ id, download, prepare, cancel }: {
+  id: string
+  download: () => void
+  prepare: (requests?: number) => void
+  cancel: () => void
+}) {
+  const { t } = useI18n()
+  const cost = useEstimate(id, () => api.episodeArchiveEstimate(id))
+  const ready = cost.ready && cost.estimate?.requests === 0
+  useEffect(() => {
+    if (ready) download()
+  }, [ready, download])
+  if (ready) return null
+  if (cost.counting) return <p role="status">{t('run.estimate.loading')}</p>
+  return (
+    <div className="stack">
+      <p>{t('episode.archive.notice')}</p>
+      <EstimateNotice cost={cost} chosen />
+      <div className="row wrap">
+        <button className="btn primary" disabled={!cost.ready} onClick={() => prepare(cost.estimate?.requests)}>
+          {t('episode.archive.prepare')}
+        </button>
+        <button className="btn ghost" onClick={cancel}>{t('app.cancel')}</button>
+      </div>
+    </div>
+  )
+}
 
 interface Props {
   projectId: string
@@ -38,6 +70,45 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
   const navigate = useNavigate()
   const [episode, setEpisode] = useState<Episode | null>(null)
   const [error, setError] = useState('')
+  const [offer, setOffer] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [archiveError, setArchiveError] = useState('')
+  const started = useRef('')
+  // Готовые планы скачиваются без повторного запуска ИИ.
+  const download = useCallback(async () => {
+    setOffer(false)
+    setBusy(true)
+    setArchiveError('')
+    try {
+      const { blob, filename } = await api.episodeArchive(episodeId)
+      saveArchive(blob, filename)
+    } catch (e) {
+      setArchiveError(errorText(t, e))
+    } finally {
+      setBusy(false)
+    }
+  }, [episodeId, t])
+  const [job, follow] = useJob(episodeId, () => api.episodeArchiveJob(episodeId), (ended) => {
+    const failure = ended ? ended.error : 'job_lost'
+    if (failure) setArchiveError(errorText(t, new ApiError(502, failure)))
+    // Не скачиваем файл в другой вкладке, которая тоже показывает ход работы.
+    else if (ended?.id === started.current) void download()
+  })
+  // Запускается только после явного подтверждения расхода.
+  const prepare = async (requests?: number) => {
+    setOffer(false)
+    setBusy(true)
+    setArchiveError('')
+    try {
+      const next = await api.prepareEpisodeArchive(episodeId, requests)
+      started.current = next.id
+      follow(next)
+    } catch (e) {
+      setArchiveError(errorText(t, e))
+    } finally {
+      setBusy(false)
+    }
+  }
   const [refsOpen, setRefsOpen] = useState(true)
   const [textOpen, setTextOpen] = useState(false)
   const [picking, setPicking] = useState(false)
@@ -101,8 +172,11 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
         {/* The episode for a video service: a folder per scene and the shared pictures (item 84). */}
         <IconButton
           label={t('episode.export')}
-          href={`/api/episodes/${episodeId}/archive`}
-          download
+          disabled={busy || !!job || offer}
+          onClick={() => {
+            setArchiveError('')
+            setOffer(true)
+          }}
         >
           <DownloadIcon />
         </IconButton>
@@ -112,6 +186,17 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
       </div>
       {first && <p className="muted small">{first.chapter_title || t('book.untitled')}</p>}
       {error && <p className="error small">{error}</p>}
+      {busy && <p role="status">{t('app.loading')}</p>}
+      {job ? (
+        <CheckProgress job={job} text={t('episode.archive.progress', { done: job.done, total: job.total, title: job.detail })} />
+      ) : offer ? (
+        <ArchiveOffer id={episodeId} prepare={prepare} download={download} cancel={() => setOffer(false)} />
+      ) : archiveError && (
+        <div className="stack">
+          <p role="alert" className="error small">{archiveError}</p>
+          <button className="btn small" onClick={download}>{t('episode.archive.saved')}</button>
+        </div>
+      )}
       {/* No running text of the scenes on top: the episode's references, then its scenes, then
           its original text folded (owner's notes 30.11, item 121). */}
       <FoldHead

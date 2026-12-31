@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.db import get_engine
-from app.llm.calls import BadModelOutput, ModelNotConfigured
+from app.llm.calls import model_error
 from app.models import new_id
 
 log = logging.getLogger(__name__)
@@ -117,13 +117,12 @@ def _run(key: str, job: Job, work: Work) -> None:
     try:
         with Session(get_engine(), expire_on_commit=False) as session:
             job.result = work(session, job)
-    except (Failed, ModelNotConfigured) as exc:
+    except Failed as exc:
         job.error = str(exc)
-    except BadModelOutput as exc:
-        job.error = f"bad_model_output: {exc}"
     except Exception as exc:
-        log.exception("job %s failed", key)
-        job.error = f"provider_error: {str(exc)[:300]}"
+        job.error = model_error(exc)
+        if job.error.startswith("provider_error:"):
+            log.exception("job %s failed", key)
     finally:
         job.ended = time.monotonic()
         job.running = False  # last: a page that sees the end finds the result there

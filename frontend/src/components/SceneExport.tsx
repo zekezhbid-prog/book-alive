@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, type Scene, type SceneExportOptions } from '../api'
+import { api, saveArchive, type Scene, type SceneExportOptions } from '../api'
 import { errorText, useI18n } from '../i18n'
 import { DownloadIcon } from './icons'
 import IconButton from './IconButton'
@@ -44,11 +44,7 @@ export default function SceneExport({ scene, onClose }: { scene: Scene; onClose:
     setError('')
     try {
       const blob = await api.exportScene(scene.id, options)
-      const link = document.createElement('a')
-      link.href = URL.createObjectURL(blob)
-      link.download = `${scene.title || 'scene'} - video.zip`
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(link.href), 10_000)
+      saveArchive(blob, `${scene.title || 'scene'} - video.zip`)
       onClose()
     } catch (e) {
       setError(errorText(t, e))

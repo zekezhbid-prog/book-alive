@@ -35,6 +35,16 @@ class PrivateTextBlocked(RuntimeError):
     """A request carried the text of a chapter closed to AI; it was not sent."""
 
 
+def model_error(exc: Exception, *, details: bool = True) -> str:
+    """Общий код ошибки для страницы и фоновой работы, без текста закрытой главы."""
+    if isinstance(exc, PrivateTextBlocked):
+        return "chapter_private"
+    if isinstance(exc, ModelNotConfigured):
+        return str(exc)
+    code = "bad_model_output" if isinstance(exc, BadModelOutput) else "provider_error"
+    return f"{code}: {str(exc)[:300]}" if details else code
+
+
 # Lines of a private chapter shorter than this are too common to look for ("Тэл.:").
 PRIVATE_LINE_MIN = 15
 

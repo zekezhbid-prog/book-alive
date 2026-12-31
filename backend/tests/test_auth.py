@@ -251,14 +251,17 @@ def test_another_users_episode_is_closed(owner, guest, accounts, monkeypatch):
         db.add(episode)
         db.commit()
         episode_id, scene_ids = episode.id, [s.id for s in episode.scenes]
-    # The archive is the only one of these that asks a model (for the missing shot plans).
+    # До проверки владельца нельзя даже поставить подготовку в очередь.
     planned = []
-    monkeypatch.setattr(scenes_api.export, "plan_missing", lambda *args: planned.append(args))
+    monkeypatch.setattr(scenes_api.jobs, "start", lambda *args: planned.append(args))
 
     url = f"/api/episodes/{episode_id}"
     for method, path, body in (
         ("GET", url, None),
         ("GET", f"{url}/archive", None),
+        ("GET", f"{url}/archive/estimate", None),
+        ("POST", f"{url}/archive", None),
+        ("GET", f"{url}/archive/job", None),
         ("POST", f"{url}/merge", {"scene_ids": scene_ids}),
         ("PUT", f"{url}/references", {"image_ids": []}),
     ):
