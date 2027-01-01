@@ -396,6 +396,7 @@ mark { background: var(--accent); color: var(--accent-ink); border-radius: 4px; 
 /* Текст подсказки не уже 240px: на телефоне кнопки переносятся под него. */
 .draw-notice .grow { flex: 1 1 240px; }
 .notice.estimate { min-height: 132px; transition: opacity 0.15s; }
+.archive-offer > .notice.estimate { min-height: 0; }
 .notice.estimate.counting { opacity: 0.6; }
 .nav-list-head { display: flex; align-items: center; gap: 8px; }
 .nav-list-head h4 { margin: 0 0 0 12px; flex: 1; }
@@ -916,6 +917,12 @@ button.tab { background: transparent; border: 0; border-bottom: 2px solid transp
 /* An episode: its text, then its scenes as cards the width of the field (item 71). */
 .episode-summary { white-space: pre-wrap; margin: 0; }
 .episode-scenes-title { margin: 8px 0 0; }
+@media (max-width: 900px) {
+  /* Оставляем место справа под плавающую кнопку чата при любой прокрутке. */
+  .episode-scenes-head { padding-inline-end: 40px; flex-wrap: wrap; }
+  .episode-scenes-head .episode-scenes-title { flex: 1 0 auto; max-width: 100%; }
+  .episode-scenes-head .btn { min-height: 44px; }
+}
 .card-grid.episode-scenes { grid-template-columns: 1fr; grid-auto-rows: minmax(110px, auto); }
 .card-grid.episode-scenes .tile { min-height: 0; }
 .picture-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }

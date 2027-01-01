@@ -30,7 +30,7 @@ function ArchiveOffer({ id, download, prepare, cancel }: {
   if (ready) return null
   if (cost.counting) return <p role="status">{t('run.estimate.loading')}</p>
   return (
-    <div className="stack">
+    <div className="stack archive-offer">
       <p>{t('episode.archive.notice')}</p>
       <EstimateNotice cost={cost} chosen />
       <div className="row wrap">
@@ -73,6 +73,7 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
   const [offer, setOffer] = useState(false)
   const [busy, setBusy] = useState(false)
   const [archiveError, setArchiveError] = useState('')
+  const [partial, setPartial] = useState(false)
   const started = useRef('')
   // Готовые планы скачиваются без повторного запуска ИИ.
   const download = useCallback(async () => {
@@ -91,8 +92,11 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
   const [job, follow] = useJob(episodeId, () => api.episodeArchiveJob(episodeId), (ended) => {
     const failure = ended ? ended.error : 'job_lost'
     if (failure) setArchiveError(errorText(t, new ApiError(502, failure)))
-    // Не скачиваем файл в другой вкладке, которая тоже показывает ход работы.
-    else if (ended?.id === started.current) void download()
+    else if (ended) {
+      setPartial(ended.step === 'partial')
+      // Не скачиваем файл в другой вкладке, которая тоже показывает ход работы.
+      if (ended.id === started.current) void download()
+    }
   })
   // Запускается только после явного подтверждения расхода.
   const prepare = async (requests?: number) => {
@@ -175,6 +179,7 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
           disabled={busy || !!job || offer}
           onClick={() => {
             setArchiveError('')
+            setPartial(false)
             setOffer(true)
           }}
         >
@@ -191,11 +196,13 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
         <CheckProgress job={job} text={t('episode.archive.progress', { done: job.done, total: job.total, title: job.detail })} />
       ) : offer ? (
         <ArchiveOffer id={episodeId} prepare={prepare} download={download} cancel={() => setOffer(false)} />
-      ) : archiveError && (
+      ) : archiveError ? (
         <div className="stack">
           <p role="alert" className="error small">{archiveError}</p>
           <button className="btn small" onClick={download}>{t('episode.archive.saved')}</button>
         </div>
+      ) : partial && !busy && (
+        <p role="status" className="notice">{t('episode.archive.partial')}</p>
       )}
       {/* No running text of the scenes on top: the episode's references, then its scenes, then
           its original text folded (owner's notes 30.11, item 121). */}

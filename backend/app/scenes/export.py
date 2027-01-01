@@ -5,6 +5,7 @@ they are (owner's notes, 24.11.2026)."""
 
 import io
 import json
+import logging
 import re
 import zipfile
 
@@ -17,10 +18,13 @@ from app.config import settings
 from app.images.styles import style_prompt
 from app.jobs import Failed, Job
 from app.llm.calls import BadModelOutput, Estimate, TextModel, estimate_tokens
+from app.llm.registry import RESPONSE_ERRORS
 from app.models import KIND_CHARACTER, KIND_ITEM, Chapter, Episode, Image, Project, Scene
 from app.scenes.archive import extension, slug
 from app.scenes.references import Reference, candidates, facts_at, reference_label, scene_cast
 from app.scenes.texts import scene_text
+
+log = logging.getLogger(__name__)
 
 ASPECTS = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080)}
 # One generation of Seedance 2.0 and its kin: at most this long, at most this many pictures.
@@ -262,8 +266,9 @@ def _plan_source(
 
 
 def plan_missing(session: Session, job: Job, episode_id: str, scene_ids: list[str]) -> str:
-    """Сохраняет планы по одному, чтобы после ошибки не платить за готовые повторно."""
+    """Сохраняет планы по одному. Сбой ответа для сцены не мешает собрать остальные."""
     options = ExportOptions()
+    partial = False
     for index, scene_id in enumerate(scene_ids):
         scene, chapter = _plan_source(session, episode_id, scene_id)
         job.show("plan", index, len(scene_ids), scene.title)
@@ -273,9 +278,15 @@ def plan_missing(session: Session, job: Job, episode_id: str, scene_ids: list[st
         model = TextModel(session, project.id, "prompts")
         model.action_id = job.id  # Одна строка в журнале за всю подготовку.
         source = (chapter.content_hash, scene.paragraph_from, scene.paragraph_to)
-        plan, _ = plan_scene(session, model, project, scene, chapter, options)
-        if not plan.shots:
-            raise BadModelOutput("empty shot plan")
+        try:
+            plan, _ = plan_scene(session, model, project, scene, chapter, options)
+            if not plan.shots:
+                raise BadModelOutput("empty shot plan")
+        except (BadModelOutput, *RESPONSE_ERRORS) as exc:
+            session.rollback()
+            log.warning("Skipped shot plan for scene %s: %s", scene_id, type(exc).__name__)
+            partial = True
+            continue
         # Пока модель отвечала, сцену могли объединить или экспортировать отдельно.
         scene, chapter = _plan_source(session, episode_id, scene_id, lock=True)
         if source != (chapter.content_hash, scene.paragraph_from, scene.paragraph_to):
@@ -284,7 +295,7 @@ def plan_missing(session: Session, job: Job, episode_id: str, scene_ids: list[st
             session.commit()  # Освобождаем блокировку, оставляя авторский план.
         else:
             keep_plan(session, scene, plan, options)
-    job.show("plan", len(scene_ids), len(scene_ids))
+    job.show("partial" if partial else "plan", len(scene_ids), len(scene_ids))
     return episode_id
 
 

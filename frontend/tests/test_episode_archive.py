@@ -112,6 +112,23 @@ def test_confirm_progress_and_download(page, app_routes, episode):
     assert downloaded.value.suggested_filename == "test.zip"
 
 
+def test_download_with_missing_plan(page, app_routes, episode):
+    """При пропуске плана скачивается архив с предупреждением, без повторного запуска."""
+    button, posts = episode
+    page.goto(URL)
+    button.click()
+    page.clock.run_for(400)
+    page.get_by_role("button", name="Подготовить с ИИ и скачать").click()
+    expect(page.get_by_role("progressbar")).to_be_visible()
+    app_routes(
+        {f"{ARCHIVE}/job": dict(RUNNING, running=False, step="partial", result="ep", error="")}
+    )
+    with page.expect_download():
+        page.clock.run_for(2100)
+    expect(page.get_by_text("Не все планы кадров готовы.", exact=False)).to_be_visible()
+    assert len(posts) == 1
+
+
 def test_reopen_and_report_private_chapter(page, app_routes, episode):
     """При возврате видна работа, при отказе защиты — причина и доступ к готовому."""
     _, posts = episode

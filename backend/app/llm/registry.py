@@ -11,9 +11,21 @@ from dataclasses import dataclass
 import httpx
 from langchain_core.language_models import BaseChatModel
 from langchain_openai import ChatOpenAI
+from openai import APIConnectionError, APIResponseValidationError, InternalServerError
 
 from app.crypto import decrypt
 from app.models import Connection
+
+# После сбоя отдельного ответа можно перейти к следующей сцене. Ошибки
+# доступа, лимита и настроек требуют остановить всю подготовку.
+RESPONSE_ERRORS = (
+    APIConnectionError,
+    APIResponseValidationError,
+    InternalServerError,
+    httpx.TransportError,
+    TimeoutError,
+    ConnectionError,
+)
 
 
 @dataclass

@@ -3,12 +3,15 @@ import json
 import threading
 import time
 import zipfile
+from unittest.mock import Mock
 
-from app.llm.calls import TextModel, estimate_tokens
+import pytest
+
+from app.llm.calls import BadModelOutput, TextModel, estimate_tokens
 from app.models import Connection, Scene
 from app.scenes import episodes, export, splitting
 from app.scenes.export import CLIP_SECONDS, ExportOptions, Line, Plan, Shot, clips_of, tidy
-from tests.test_scenes import book, session  # noqa: F401  (fixtures)
+from tests.test_scenes import _episode_of_three, book, session  # noqa: F401  (fixtures)
 
 PLAN = {
     "language": "ru",
@@ -229,6 +232,36 @@ def test_every_scene_of_an_episode_archive_has_a_shot_plan(client, session, book
     plans = [n for n in bundle.namelist() if n.endswith("shot_plan.json")]
     assert len(plans) == 2
     assert json.loads(bundle.read(plans[0]))["shots"]
+
+
+@pytest.mark.parametrize("failure", [BadModelOutput("invalid"), TimeoutError(), Plan(shots=[])])
+def test_archive_skips_only_the_failed_plan(client, session, book, monkeypatch, failure):  # noqa: F811
+    """Сбой в середине сохраняет обе соседние сцены, повтор нужен только для пропуска."""
+    first, second, _ = _episode_of_three(session, book)
+    second.prompt = "Prompt two."
+    session.commit()
+    url = f"/api/episodes/{first.episode_id}/archive"
+    plan = Plan.model_validate(PLAN)
+    model = Mock()
+    model.invoke_json.side_effect = [plan, failure, plan, plan]
+    monkeypatch.setattr(export, "TextModel", lambda *args: model)
+
+    assert client.post(url).status_code == 200
+    job = _finished(client, url)
+    assert (job["error"], job["step"], job["done"], job["total"]) == ("", "partial", 3, 3)
+    with zipfile.ZipFile(io.BytesIO(client.get(url).content)) as bundle:
+        assert "scene_01_raz/shot_plan.json" in bundle.namelist()
+        assert "scene_03_tri/shot_plan.json" in bundle.namelist()
+        assert "scene_02_dva/shot_plan.json" not in bundle.namelist()
+        assert bundle.read("scene_02_dva/prompt.txt") == b"Prompt two."
+        assert b"scene_02_dva/: no saved shot plan" in bundle.read("README.txt")
+    assert client.get(f"{url}/estimate").json()["requests"] == 1
+    assert model.invoke_json.call_count == 3
+    assert client.post(f"{url}?max_requests=1").status_code == 200
+    retry = _finished(client, url)
+    assert (retry["error"], retry["step"], retry["done"]) == ("", "plan", 1)
+    assert client.get(f"{url}/estimate").json()["requests"] == 0
+    assert model.invoke_json.call_count == 4
 
 
 def test_private_text_stops_export_and_archive_job(client, session, book, monkeypatch):  # noqa: F811
