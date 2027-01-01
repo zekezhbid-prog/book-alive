@@ -6,7 +6,9 @@ import zipfile
 from unittest.mock import Mock
 
 import pytest
+from sqlalchemy.orm import Session
 
+from app.db import get_engine
 from app.llm.calls import BadModelOutput, TextModel, estimate_tokens
 from app.models import Connection, Scene
 from app.scenes import episodes, export, splitting
@@ -240,15 +242,18 @@ def test_archive_skips_only_the_failed_plan(client, session, book, monkeypatch, 
     first, second, _ = _episode_of_three(session, book)
     second.prompt = "Prompt two."
     session.commit()
-    url = f"/api/episodes/{first.episode_id}/archive"
+    episode_url = f"/api/episodes/{first.episode_id}"
+    url = f"{episode_url}/archive"
     plan = Plan.model_validate(PLAN)
     model = Mock()
     model.invoke_json.side_effect = [plan, failure, plan, plan]
     monkeypatch.setattr(export, "TextModel", lambda *args: model)
 
+    assert client.get(episode_url).json()["archive_partial"] is False
     assert client.post(url).status_code == 200
     job = _finished(client, url)
     assert (job["error"], job["step"], job["done"], job["total"]) == ("", "partial", 3, 3)
+    assert client.get(episode_url).json()["archive_partial"] is True
     with zipfile.ZipFile(io.BytesIO(client.get(url).content)) as bundle:
         assert "scene_01_raz/shot_plan.json" in bundle.namelist()
         assert "scene_03_tri/shot_plan.json" in bundle.namelist()
@@ -260,8 +265,39 @@ def test_archive_skips_only_the_failed_plan(client, session, book, monkeypatch, 
     assert client.post(f"{url}?max_requests=1").status_code == 200
     retry = _finished(client, url)
     assert (retry["error"], retry["step"], retry["done"]) == ("", "plan", 1)
+    assert client.get(episode_url).json()["archive_partial"] is False
     assert client.get(f"{url}/estimate").json()["requests"] == 0
     assert model.invoke_json.call_count == 4
+
+
+def test_failed_plan_keeps_concurrent_export(client, session, book, monkeypatch):  # noqa: F811
+    """Если сцену уже экспортировали отдельно, отказ модели не затирает готовый план."""
+    first = _scene(client, session, book)
+    second = splitting.mark_scene(session, book.mill, 4, 4, "Вечер")
+    episode = episodes.group_scenes(session, first, [second.id])
+    url = f"/api/episodes/{episode.id}"
+    plan = Plan.model_validate(PLAN)
+    first_id = first.id
+
+    def finish_elsewhere(*args):
+        """Другая сессия сохраняет первый план, пока готовится архив."""
+        with Session(get_engine()) as other:
+            scene = other.get(Scene, first_id)
+            if not scene.shot_plan:
+                export.keep_plan(other, scene, plan, ExportOptions())
+        raise TimeoutError
+
+    model = Mock()
+    model.invoke_json.side_effect = finish_elsewhere
+    monkeypatch.setattr(export, "TextModel", lambda *args: model)
+    assert client.post(f"{url}/archive").status_code == 200
+    job = _finished(client, f"{url}/archive")
+    assert (job["error"], job["step"]) == ("", "partial")
+    session.refresh(first)
+    assert first.shot_plan["plan"]["shots"]
+    assert client.get(url).json()["archive_partial"] is True
+    export.keep_plan(session, second, plan, ExportOptions())
+    assert client.get(url).json()["archive_partial"] is False
 
 
 def test_private_text_stops_export_and_archive_job(client, session, book, monkeypatch):  # noqa: F811

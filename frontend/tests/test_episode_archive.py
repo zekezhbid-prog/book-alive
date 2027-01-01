@@ -9,6 +9,13 @@ from playwright.sync_api import expect
 
 URL = "https://local.test/projects/book/scenes?episode=ep"
 ARCHIVE = "/api/episodes/ep/archive"
+EPISODE = {
+    "id": "ep",
+    "references": [],
+    "scene_pictures": [],
+    "scene_missing": [],
+    "archive_partial": False,
+}
 RUNNING = {
     "id": "job",
     "running": True,
@@ -49,12 +56,7 @@ def episode(page, app_routes):
             },
             "/api/projects/book/scenes": scenes,
             "/api/projects/book/entities": [],
-            "/api/episodes/ep": {
-                "id": "ep",
-                "references": [],
-                "scene_pictures": [],
-                "scene_missing": [],
-            },
+            "/api/episodes/ep": EPISODE,
             f"{ARCHIVE}/estimate": {
                 "requests": 2,
                 "input_tokens": 800,
@@ -127,6 +129,28 @@ def test_download_with_missing_plan(page, app_routes, episode):
         page.clock.run_for(2100)
     expect(page.get_by_text("Не все планы кадров готовы.", exact=False)).to_be_visible()
     assert len(posts) == 1
+
+
+def test_missing_plan_survives_reload_and_cancel(page, app_routes, episode):
+    """Без истории работ виден пропуск, повторный вход сам ничего не скачивает."""
+    button, posts = episode
+    downloads = []
+    page.on("download", downloads.append)
+    app_routes({"/api/episodes/ep": dict(EPISODE, archive_partial=True)})
+    page.goto(URL)
+    notice = page.get_by_text("Не все планы кадров готовы.", exact=False)
+    expect(notice).to_be_visible()
+    page.reload()
+    expect(notice).to_be_visible()
+    button.click()
+    page.clock.run_for(400)
+    page.get_by_role("button", name="Отмена", exact=True).click()
+    expect(notice).to_be_visible()
+    # В другой вкладке план успешно подготовили.
+    app_routes({"/api/episodes/ep": EPISODE})
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    expect(notice).to_have_count(0)
+    assert not posts and not downloads
 
 
 def test_reopen_and_report_private_chapter(page, app_routes, episode):

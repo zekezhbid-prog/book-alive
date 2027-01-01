@@ -238,6 +238,14 @@ def missing_plans(session: Session, episode: Episode) -> list[Scene]:
     ]
 
 
+def archive_partial(session: Session, episode: Episode) -> bool:
+    """Отличает пропуск при подготовке от сцены, для которой план ещё не запрашивали."""
+    return any(
+        (scene.shot_plan or {}).get("failed_episode") == episode.id
+        for scene in missing_plans(session, episode)
+    )
+
+
 def archive_estimate(session: Session, episode: Episode) -> Estimate:
     """Считает только недостающие планы. На ответ заложены описания и несколько кадров."""
     result = Estimate()
@@ -285,14 +293,18 @@ def plan_missing(session: Session, job: Job, episode_id: str, scene_ids: list[st
         except (BadModelOutput, *RESPONSE_ERRORS) as exc:
             session.rollback()
             log.warning("Skipped shot plan for scene %s: %s", scene_id, type(exc).__name__)
-            partial = True
-            continue
+            plan = None
         # Пока модель отвечала, сцену могли объединить или экспортировать отдельно.
         scene, chapter = _plan_source(session, episode_id, scene_id, lock=True)
         if source != (chapter.content_hash, scene.paragraph_from, scene.paragraph_to):
             raise Failed("scene_changed")
         if (scene.shot_plan or {}).get("plan"):
             session.commit()  # Освобождаем блокировку, оставляя авторский план.
+        elif plan is None:
+            # Успешный экспорт сцены или повторная подготовка заменит отметку планом.
+            scene.shot_plan = {"failed_episode": episode_id}
+            session.commit()
+            partial = True
         else:
             keep_plan(session, scene, plan, options)
     job.show("partial" if partial else "plan", len(scene_ids), len(scene_ids))

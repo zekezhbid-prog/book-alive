@@ -74,6 +74,7 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
   const [busy, setBusy] = useState(false)
   const [archiveError, setArchiveError] = useState('')
   const [partial, setPartial] = useState(false)
+  const archiveRevision = useRef(0)
   const started = useRef('')
   // Готовые планы скачиваются без повторного запуска ИИ.
   const download = useCallback(async () => {
@@ -93,6 +94,7 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
     const failure = ended ? ended.error : 'job_lost'
     if (failure) setArchiveError(errorText(t, new ApiError(502, failure)))
     else if (ended) {
+      archiveRevision.current++
       setPartial(ended.step === 'partial')
       // Не скачиваем файл в другой вкладке, которая тоже показывает ход работы.
       if (ended.id === started.current) void download()
@@ -138,12 +140,27 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
   }
   useEffect(() => {
     let live = true
-    api.episode(episodeId).then(
-      (next) => live && setEpisode(next),
-      (e) => live && setError(errorText(t, e)),
-    )
+    // В другой вкладке могли подготовить архив или дополнить пропущенный план.
+    const loadEpisode = async () => {
+      const revision = ++archiveRevision.current
+      try {
+        const next = await api.episode(episodeId)
+        if (!live) return
+        setEpisode(next)
+        // Запрос, начатый до окончания подготовки, не должен затереть её итог.
+        if (revision === archiveRevision.current) setPartial(next.archive_partial)
+      } catch (e) {
+        if (live) setError(errorText(t, e))
+      }
+    }
+    const onVisible = () => {
+      if (!document.hidden) void loadEpisode()
+    }
+    void loadEpisode()
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       live = false
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [episodeId, t])
 
@@ -179,7 +196,6 @@ export default function EpisodeView({ projectId, episodeId, scenes, onClose, onO
           disabled={busy || !!job || offer}
           onClick={() => {
             setArchiveError('')
-            setPartial(false)
             setOffer(true)
           }}
         >

@@ -663,6 +663,7 @@ export interface Episode {
   title: string
   summary: string
   scene_ids: string[]
+  archive_partial: boolean
   references: EpisodeRef[]
   /** The book's text of the whole episode (owner's notes 30.11, item 121). */
   text: string

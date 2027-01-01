@@ -92,6 +92,7 @@ class EpisodeOut(BaseModel):
     title: str
     summary: str
     scene_ids: list[str]
+    archive_partial: bool
     references: list[EpisodeRefOut]
     # The book's text of the whole episode (owner's notes 30.11, item 121).
     text: str = ""
@@ -437,6 +438,7 @@ def _episode_out(session: SessionDep, episode: Episode) -> EpisodeOut:
         title=episode.title,
         summary=episode.summary,
         scene_ids=[s.id for s in episode.scenes],
+        archive_partial=export.archive_partial(session, episode),
         text=episodes.episode_text(session, episode),
         references=_episode_refs(session, project, episode),
         shared=[
